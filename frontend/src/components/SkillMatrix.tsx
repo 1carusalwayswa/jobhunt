@@ -5,10 +5,10 @@ interface Skill {
 }
 
 const LEVELS = ["familiar", "working_knowledge", "experienced"];
-const LEVEL_COLORS: Record<string, string> = {
-  familiar: "bg-slate-600",
-  working_knowledge: "bg-amber-600",
-  experienced: "bg-green-600",
+const LEVEL_STYLES: Record<string, { active: string; label: string }> = {
+  familiar: { active: "border-ink-100 text-ink-100", label: "familiar" },
+  working_knowledge: { active: "border-amber-500 text-amber-400", label: "working" },
+  experienced: { active: "border-emerald-500 text-emerald-400", label: "experienced" },
 };
 
 interface Props {
@@ -34,11 +34,8 @@ export default function SkillMatrix({ skills, onChange }: Props) {
   return (
     <div className="space-y-3">
       <div className="flex justify-between items-center">
-        <h3 className="font-semibold text-blue-400">Skills</h3>
-        <button
-          onClick={addSkill}
-          className="text-sm px-3 py-1 border border-slate-600 rounded-lg text-slate-300 hover:border-slate-500"
-        >
+        <h3 className="section-label">Skills</h3>
+        <button onClick={addSkill} className="btn-ghost text-xs">
           + Add Skill
         </button>
       </div>
@@ -48,33 +45,36 @@ export default function SkillMatrix({ skills, onChange }: Props) {
             value={skill.name}
             onChange={(e) => updateSkill(i, "name", e.target.value)}
             placeholder="Skill name"
-            className="flex-1 px-3 py-2 bg-slate-800 border border-slate-600 rounded-lg text-sm text-slate-200 focus:border-blue-500 focus:outline-none"
+            className="input-field flex-1"
           />
           <div className="flex gap-1">
-            {LEVELS.map((level) => (
-              <button
-                key={level}
-                onClick={() => updateSkill(i, "level", level)}
-                className={`px-2 py-1 rounded text-xs font-medium ${
-                  skill.level === level
-                    ? `${LEVEL_COLORS[level]} text-white`
-                    : "bg-slate-700 text-slate-400"
-                }`}
-              >
-                {level.replace("_", " ")}
-              </button>
-            ))}
+            {LEVELS.map((level) => {
+              const s = LEVEL_STYLES[level];
+              return (
+                <button
+                  key={level}
+                  onClick={() => updateSkill(i, "level", level)}
+                  className={`px-2 py-1 rounded-sm text-[11px] font-mono font-medium border transition-colors duration-150 ${
+                    skill.level === level
+                      ? s.active
+                      : "border-transparent text-ink-200 hover:text-ink-100"
+                  }`}
+                >
+                  {s.label}
+                </button>
+              );
+            })}
           </div>
           <button
             onClick={() => removeSkill(i)}
-            className="text-slate-500 hover:text-red-400 text-sm"
+            className="text-ink-200 hover:text-red-400 text-sm transition-colors"
           >
             ✕
           </button>
         </div>
       ))}
       {skills.length === 0 && (
-        <p className="text-slate-500 text-sm">No skills added yet.</p>
+        <p className="text-ink-200 text-sm font-mono">No skills added yet.</p>
       )}
     </div>
   );

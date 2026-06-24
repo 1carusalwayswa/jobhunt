@@ -36,8 +36,8 @@ export default function JobDetail({ jobId, onClose }: { jobId: number; onClose: 
   });
 
   if (isLoading || !job) return (
-    <div className="w-96 border-l border-slate-700 pl-6">
-      <p className="text-slate-400">Loading...</p>
+    <div className="w-96 border-l border-cy-border pl-6">
+      <p className="text-ink-100 font-mono text-sm">Loading...</p>
     </div>
   );
 
@@ -46,38 +46,45 @@ export default function JobDetail({ jobId, onClose }: { jobId: number; onClose: 
     ? (() => { try { return JSON.parse(score.matched_skills); } catch { return []; } })()
     : [];
 
+  const scoreColor = score?.gated_by ? "#f87171" : (score?.score ?? 0) >= 70 ? "#34d399" : (score?.score ?? 0) >= 40 ? "#fbbf24" : "#4a5568";
+
   return (
-    <div className="w-96 border-l border-slate-700 pl-6 overflow-y-auto">
+    <div className="w-96 border-l border-cy-border pl-6 overflow-y-auto">
       <div className="flex justify-between items-center mb-4">
-        <h2 className="text-lg font-bold text-slate-200">{job.title}</h2>
-        <button onClick={onClose} className="text-slate-400 hover:text-slate-200 text-lg">✕</button>
+        <h2 className="text-base font-display font-bold text-ink-50">{job.title}</h2>
+        <button onClick={onClose} className="text-ink-100 hover:text-ink-50 text-sm transition-colors">✕</button>
       </div>
 
-      <div className="space-y-1 text-sm text-slate-400 mb-4">
-        <p><span className="text-slate-500">Company:</span> {job.company}</p>
-        <p><span className="text-slate-500">Location:</span> {job.location}</p>
-        <p><span className="text-slate-500">Status:</span> <span className="capitalize">{job.status}</span></p>
+      <div className="space-y-1 text-sm mb-4">
+        <p><span className="text-ink-200 font-mono text-[11px] uppercase tracking-wider">Company</span> <span className="text-ink-50 ml-2">{job.company}</span></p>
+        <p><span className="text-ink-200 font-mono text-[11px] uppercase tracking-wider">Location</span> <span className="text-ink-50 ml-2">{job.location}</span></p>
+        <p><span className="text-ink-200 font-mono text-[11px] uppercase tracking-wider">Status</span> <span className="text-ink-50 ml-2 capitalize">{job.status}</span></p>
       </div>
 
       {score && (
-        <div className="mb-4 p-3 bg-slate-800 rounded-lg space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-semibold text-slate-300">Score</span>
-            <span className={`text-2xl font-bold ${
-              score.gated_by ? "text-red-400" : score.score >= 70 ? "text-green-400"
-              : score.score >= 40 ? "text-yellow-400" : "text-slate-400"
-            }`}>
-              {score.gated_by ? "GATED" : score.score}
+        <div className="mb-4 card p-4 space-y-3">
+          <div className="flex items-end gap-3">
+            <span className="text-3xl font-mono font-bold" style={{ color: scoreColor }}>
+              {score.gated_by ? "G" : score.score}
             </span>
+            <span className="text-ink-100 text-sm font-mono mb-1">/ 100</span>
           </div>
-          {score.gated_by && (
-            <p className="text-xs text-red-400">Gated by: {score.gated_by}</p>
+          {!score.gated_by && (
+            <div className="h-1 bg-ink-300 rounded-sm overflow-hidden">
+              <div
+                className="h-full transition-all duration-500"
+                style={{ width: `${score.score}%`, backgroundColor: scoreColor }}
+              />
+            </div>
           )}
-          <p className="text-sm text-slate-400">{score.rationale}</p>
+          {score.gated_by && (
+            <p className="text-xs text-red-400 font-mono">Gated by: {score.gated_by}</p>
+          )}
+          <p className="text-sm text-ink-100">{score.rationale}</p>
           {matchedSkills.length > 0 && (
             <div className="flex flex-wrap gap-1">
               {matchedSkills.map((skill: string) => (
-                <span key={skill} className="px-2 py-0.5 bg-blue-900/30 text-blue-400 rounded text-xs">
+                <span key={skill} className="px-2 py-0.5 border border-cy-border text-cy text-[11px] font-mono rounded-sm">
                   {skill}
                 </span>
               ))}
@@ -86,7 +93,7 @@ export default function JobDetail({ jobId, onClose }: { jobId: number; onClose: 
           <button
             onClick={() => rescore.mutate()}
             disabled={rescore.isPending}
-            className="text-xs text-blue-400 hover:text-blue-300"
+            className="text-xs text-cy hover:text-cyan-300 font-mono transition-colors"
           >
             {rescore.isPending ? "Rescoring..." : "↻ Rescore"}
           </button>
@@ -94,8 +101,8 @@ export default function JobDetail({ jobId, onClose }: { jobId: number; onClose: 
       )}
 
       <div>
-        <h3 className="text-sm font-semibold text-slate-300 mb-2">Job Description</h3>
-        <div className="text-sm text-slate-400 whitespace-pre-wrap max-h-96 overflow-y-auto">
+        <h3 className="section-label mb-2">Job Description</h3>
+        <div className="text-sm text-ink-100 whitespace-pre-wrap max-h-96 overflow-y-auto font-mono text-xs leading-relaxed">
           {job.jd_text}
         </div>
       </div>

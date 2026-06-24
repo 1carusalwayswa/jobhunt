@@ -1,3 +1,56 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  * { border-color: rgba(56, 189, 248, 0.08); }
+  body {
+    font-family: 'Outfit', sans-serif;
+    background: #06090f;
+    color: #c8d6e5;
+    -webkit-font-smoothing: antialiased;
+  }
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 9999;
+  }
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.15); border-radius: 3px; }
+  input, textarea, select {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.8125rem;
+  }
+  input::placeholder, textarea::placeholder { color: #2d3748; }
+}
+
+@layer components {
+  .input-field {
+    @apply w-full px-3 py-2 bg-ink-900 border border-cy-border text-ink-50 text-sm rounded-sm;
+    @apply focus:border-cy-active focus:outline-none focus:ring-1 focus:ring-cyan-400/20;
+    @apply transition-colors duration-150;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .btn-primary {
+    @apply px-4 py-2 bg-cy text-ink-900 rounded-sm text-sm font-semibold;
+    @apply hover:bg-cyan-300 active:bg-cyan-200 disabled:opacity-40;
+    @apply transition-all duration-150;
+    font-family: 'Outfit', sans-serif;
+  }
+  .btn-ghost {
+    @apply px-3 py-1.5 border border-cy-border text-ink-50 rounded-sm text-sm;
+    @apply hover:border-cy-active hover:text-cy;
+    @apply transition-all duration-150;
+    font-family: 'Outfit', sans-serif;
+  }
+  .section-label {
+    @apply text-[11px] font-mono font-medium uppercase tracking-[0.15em] text-ink-100;
+  }
+  .card {
+    @apply bg-ink-500 border border-cy-border rounded-sm;
+  }
+}

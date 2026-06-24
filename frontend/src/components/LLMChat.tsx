@@ -35,46 +35,46 @@ export default function LLMChat() {
   };
 
   return (
-    <div className="border border-slate-700 rounded-lg flex flex-col h-80">
-      <div className="px-3 py-2 border-b border-slate-700 text-sm font-medium text-slate-400">
+    <div className="card flex flex-col h-80">
+      <div className="px-3 py-2 border-b border-cy-border section-label">
         Profile Assistant
       </div>
       <div className="flex-1 overflow-y-auto p-3 space-y-3">
         {messages.length === 0 && (
-          <p className="text-slate-500 text-sm">
+          <p className="text-ink-200 text-sm font-mono">
             Ask me to help clarify your skills or challenge vague claims.
           </p>
         )}
         {messages.map((m, i) => (
           <div
             key={i}
-            className={`text-sm rounded-lg px-3 py-2 max-w-[80%] ${
+            className={`text-sm rounded-sm px-3 py-2 max-w-[80%] ${
               m.role === "user"
-                ? "ml-auto bg-blue-600 text-white"
-                : "bg-slate-700 text-slate-200"
+                ? "ml-auto bg-cy text-ink-900 font-medium"
+                : "bg-ink-400 text-ink-50"
             }`}
           >
             {m.content}
           </div>
         ))}
         {loading && (
-          <div className="bg-slate-700 text-slate-400 text-sm rounded-lg px-3 py-2 max-w-[80%] animate-pulse">
+          <div className="bg-ink-400 text-ink-100 text-sm rounded-sm px-3 py-2 max-w-[80%] animate-pulse font-mono">
             Thinking...
           </div>
         )}
       </div>
-      <div className="flex gap-2 p-3 border-t border-slate-700">
+      <div className="flex gap-2 p-3 border-t border-cy-border">
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && send()}
           placeholder="Ask about your profile..."
-          className="flex-1 px-3 py-2 bg-slate-800 border border-slate-600 rounded-lg text-sm text-slate-200 focus:border-blue-500 focus:outline-none"
+          className="input-field flex-1"
         />
         <button
           onClick={send}
           disabled={loading}
-          className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-500 disabled:opacity-50"
+          className="btn-primary"
         >
           Send
         </button>

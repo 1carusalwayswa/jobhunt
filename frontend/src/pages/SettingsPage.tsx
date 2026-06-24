@@ -34,26 +34,26 @@ export default function SettingsPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["settings"] }),
   });
 
-  if (isLoading || !settings) return <div className="text-slate-400">Loading...</div>;
+  if (isLoading || !settings) return <div className="text-ink-100 font-mono text-sm">Loading...</div>;
 
   const activeProvider = provider || settings.llm.provider;
   const providerConfig = PROVIDERS.find((p) => p.id === activeProvider);
 
   return (
     <div className="max-w-2xl space-y-8">
-      <h1 className="text-xl font-bold">Settings</h1>
+      <h1 className="text-xl font-display font-bold text-ink-50">Settings</h1>
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold text-blue-400">LLM Provider</h2>
+        <h2 className="section-label">LLM Provider</h2>
         <div className="grid grid-cols-3 gap-3">
           {PROVIDERS.map((p) => (
             <button
               key={p.id}
               onClick={() => setProvider(p.id)}
-              className={`p-4 rounded-lg border text-center font-semibold ${
+              className={`card p-4 text-center font-display font-semibold transition-all duration-150 ${
                 activeProvider === p.id
-                  ? "border-blue-500 bg-blue-500/10 text-blue-400"
-                  : "border-slate-600 text-slate-400 hover:border-slate-500"
+                  ? "border-cy-active bg-cy-dim text-cy"
+                  : "text-ink-100 hover:border-cy-active hover:text-ink-50"
               }`}
             >
               {p.name}
@@ -63,18 +63,18 @@ export default function SettingsPage() {
 
         {providerConfig?.needsKey && (
           <div>
-            <label className="block text-sm text-slate-400 mb-1">API Key</label>
+            <label className="block text-[11px] font-mono text-ink-200 mb-1 uppercase tracking-wider">API Key</label>
             <input
               type="password"
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
               placeholder={settings.llm.api_key || "Enter API key"}
-              className="w-full px-3 py-2 bg-slate-800 border border-slate-600 rounded-lg text-slate-200 focus:border-blue-500 focus:outline-none"
+              className="input-field"
             />
           </div>
         )}
 
-        <div className="flex gap-3">
+        <div className="flex gap-3 items-center">
           <button
             onClick={() => {
               save.mutate({
@@ -84,7 +84,7 @@ export default function SettingsPage() {
                 },
               });
             }}
-            className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-500"
+            className="btn-primary"
           >
             Save
           </button>
@@ -97,14 +97,14 @@ export default function SettingsPage() {
               );
               setTestResult(res.connected);
             }}
-            className="px-4 py-2 border border-slate-600 text-slate-300 rounded-lg text-sm font-medium hover:border-slate-500"
+            className="btn-ghost"
           >
             Test Connection
           </button>
           {testResult !== null && (
             <span
-              className={`self-center text-sm font-medium ${
-                testResult ? "text-green-400" : "text-red-400"
+              className={`text-sm font-mono font-medium ${
+                testResult ? "text-emerald-400" : "text-red-400"
               }`}
             >
               {testResult ? "Connected" : "Failed"}

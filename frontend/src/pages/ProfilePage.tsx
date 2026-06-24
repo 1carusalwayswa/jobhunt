@@ -60,7 +60,7 @@ export default function ProfilePage() {
     });
   };
 
-  if (isLoading) return <div className="text-slate-400">Loading...</div>;
+  if (isLoading) return <div className="text-ink-100 font-mono text-sm">Loading...</div>;
 
   const BASICS_FIELDS = [
     { key: "name", label: "Full Name" },
@@ -70,27 +70,28 @@ export default function ProfilePage() {
     { key: "years_exp", label: "Years of Experience" },
   ];
 
+  const completeness = profile?.completeness_score ?? 0;
+
   return (
     <div className="grid grid-cols-3 gap-6">
       <div className="col-span-2 space-y-6">
         <div className="flex justify-between items-center">
-          <h1 className="text-xl font-bold">Profile</h1>
+          <h1 className="text-xl font-display font-bold text-ink-50">Profile</h1>
           <button
             onClick={handleSave}
             disabled={save.isPending}
-            className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-500 disabled:opacity-50"
+            className="btn-primary"
           >
             {save.isPending ? "Saving..." : "Save"}
           </button>
         </div>
 
-        {/* Basics */}
         <section className="space-y-3">
-          <h2 className="font-semibold text-blue-400">Basic Info</h2>
+          <h2 className="section-label">Basic Info</h2>
           <div className="grid grid-cols-2 gap-3">
             {BASICS_FIELDS.map((f) => (
               <div key={f.key}>
-                <label className="block text-xs text-slate-400 mb-1">
+                <label className="block text-[11px] font-mono text-ink-200 mb-1 uppercase tracking-wider">
                   {f.label}
                 </label>
                 <input
@@ -98,17 +99,16 @@ export default function ProfilePage() {
                   onChange={(e) =>
                     setBasics((prev) => ({ ...prev, [f.key]: e.target.value }))
                   }
-                  className="w-full px-3 py-2 bg-slate-800 border border-slate-600 rounded-lg text-sm text-slate-200 focus:border-blue-500 focus:outline-none"
+                  className="input-field"
                 />
               </div>
             ))}
           </div>
         </section>
 
-        {/* Experiences */}
         <section className="space-y-3">
           <div className="flex justify-between items-center">
-            <h2 className="font-semibold text-blue-400">Experience</h2>
+            <h2 className="section-label">Experience</h2>
             <button
               onClick={() =>
                 setExperiences((prev) => [
@@ -116,7 +116,7 @@ export default function ProfilePage() {
                   { company: "", role: "", period: "", bullets: [""], skills_used: [] },
                 ])
               }
-              className="text-sm px-3 py-1 border border-slate-600 rounded-lg text-slate-300 hover:border-slate-500"
+              className="btn-ghost text-xs"
             >
               + Add
             </button>
@@ -124,7 +124,7 @@ export default function ProfilePage() {
           {experiences.map((exp, i) => (
             <div
               key={i}
-              className="bg-slate-800 border border-slate-700 rounded-lg p-4 space-y-2"
+              className="card p-4 space-y-2"
             >
               <div className="grid grid-cols-3 gap-2">
                 <input
@@ -135,7 +135,7 @@ export default function ProfilePage() {
                     setExperiences(next);
                   }}
                   placeholder="Company"
-                  className="px-3 py-2 bg-slate-900 border border-slate-600 rounded-lg text-sm text-slate-200 focus:border-blue-500 focus:outline-none"
+                  className="input-field"
                 />
                 <input
                   value={exp.role}
@@ -145,7 +145,7 @@ export default function ProfilePage() {
                     setExperiences(next);
                   }}
                   placeholder="Role"
-                  className="px-3 py-2 bg-slate-900 border border-slate-600 rounded-lg text-sm text-slate-200 focus:border-blue-500 focus:outline-none"
+                  className="input-field"
                 />
                 <input
                   value={exp.period}
@@ -155,12 +155,12 @@ export default function ProfilePage() {
                     setExperiences(next);
                   }}
                   placeholder="Period"
-                  className="px-3 py-2 bg-slate-900 border border-slate-600 rounded-lg text-sm text-slate-200 focus:border-blue-500 focus:outline-none"
+                  className="input-field"
                 />
               </div>
               {exp.bullets.map((b, j) => (
                 <div key={j} className="flex gap-2">
-                  <span className="text-slate-500 mt-2">•</span>
+                  <span className="text-ink-200 mt-2 font-mono text-xs">•</span>
                   <input
                     value={b}
                     onChange={(e) => {
@@ -171,7 +171,7 @@ export default function ProfilePage() {
                       setExperiences(next);
                     }}
                     placeholder="Achievement / responsibility"
-                    className="flex-1 px-3 py-2 bg-slate-900 border border-slate-600 rounded-lg text-sm text-slate-200 focus:border-blue-500 focus:outline-none"
+                    className="input-field flex-1"
                   />
                 </div>
               ))}
@@ -184,7 +184,7 @@ export default function ProfilePage() {
                   };
                   setExperiences(next);
                 }}
-                className="text-xs text-slate-400 hover:text-slate-300"
+                className="text-xs text-ink-100 hover:text-cy font-mono transition-colors"
               >
                 + Add bullet
               </button>
@@ -192,17 +192,24 @@ export default function ProfilePage() {
           ))}
         </section>
 
-        {/* Skills */}
         <SkillMatrix skills={skills} onChange={setSkills} />
       </div>
 
-      {/* Sidebar: LLM Chat */}
       <div className="space-y-4">
-        <div className="bg-slate-800 border border-slate-700 rounded-lg p-3 text-sm">
-          <span className="text-slate-400">Completeness: </span>
-          <span className="font-bold text-blue-400">
-            {profile?.completeness_score ?? 0}%
-          </span>
+        <div className="card p-4">
+          <div className="section-label mb-3">Completeness</div>
+          <div className="flex items-end gap-3">
+            <span className="text-3xl font-mono font-bold text-cy">
+              {completeness}
+            </span>
+            <span className="text-ink-100 text-sm font-mono mb-1">/ 100</span>
+          </div>
+          <div className="mt-3 h-1 bg-ink-300 rounded-sm overflow-hidden">
+            <div
+              className="h-full bg-cy transition-all duration-500"
+              style={{ width: `${completeness}%` }}
+            />
+          </div>
         </div>
         <LLMChat />
       </div>

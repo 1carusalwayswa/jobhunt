@@ -75,28 +75,26 @@ export default function ScannerPage() {
     <div className="flex gap-6 h-full">
       <div className="flex-1 space-y-4">
         <div className="flex items-center justify-between">
-          <h1 className="text-xl font-bold">Scanner</h1>
+          <h1 className="text-xl font-display font-bold text-ink-50">Scanner</h1>
           <div className="flex items-center gap-3">
-            <label className="flex items-center gap-2 text-sm text-slate-400">
+            <label className="flex items-center gap-2 text-sm text-ink-100 font-mono text-xs">
               <input
                 type="checkbox"
                 checked={scanStatus?.enabled ?? false}
                 onChange={(e) => toggleAutoScan.mutate(e.target.checked)}
-                className="rounded"
+                className="rounded-sm accent-cyan-400"
               />
               Auto-scan
             </label>
             <button
               onClick={() => setShowRules(!showRules)}
-              className={`px-3 py-1.5 rounded-lg text-sm font-medium ${
-                showRules ? "bg-slate-600 text-white" : "border border-slate-600 text-slate-400 hover:text-slate-200"
-              }`}
+              className={`btn-ghost text-xs ${showRules ? "border-cy-active text-cy" : ""}`}
             >
               Rules
             </button>
             <button
               onClick={() => setShowScanForm(!showScanForm)}
-              className="px-3 py-1.5 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-500"
+              className="btn-primary text-xs"
             >
               + Add Job
             </button>
@@ -104,25 +102,25 @@ export default function ScannerPage() {
         </div>
 
         {showScanForm && (
-          <div className="p-4 bg-slate-800 rounded-lg space-y-3 border border-slate-700">
+          <div className="card p-4 space-y-3">
             <div className="grid grid-cols-3 gap-3">
               <input
                 placeholder="Job Title"
                 value={scanForm.title}
                 onChange={(e) => setScanForm({ ...scanForm, title: e.target.value })}
-                className="px-3 py-2 bg-slate-900 border border-slate-600 rounded text-sm text-slate-200"
+                className="input-field"
               />
               <input
                 placeholder="Company"
                 value={scanForm.company}
                 onChange={(e) => setScanForm({ ...scanForm, company: e.target.value })}
-                className="px-3 py-2 bg-slate-900 border border-slate-600 rounded text-sm text-slate-200"
+                className="input-field"
               />
               <input
                 placeholder="Location"
                 value={scanForm.location}
                 onChange={(e) => setScanForm({ ...scanForm, location: e.target.value })}
-                className="px-3 py-2 bg-slate-900 border border-slate-600 rounded text-sm text-slate-200"
+                className="input-field"
               />
             </div>
             <textarea
@@ -130,27 +128,27 @@ export default function ScannerPage() {
               value={scanForm.jd_text}
               onChange={(e) => setScanForm({ ...scanForm, jd_text: e.target.value })}
               rows={6}
-              className="w-full px-3 py-2 bg-slate-900 border border-slate-600 rounded text-sm text-slate-200"
+              className="input-field resize-none"
             />
             <button
               onClick={() => scan.mutate(scanForm)}
               disabled={!scanForm.title || !scanForm.jd_text || scan.isPending}
-              className="px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-medium hover:bg-green-500 disabled:opacity-50"
+              className="btn-primary"
             >
               {scan.isPending ? "Scanning..." : "Scan & Score"}
             </button>
           </div>
         )}
 
-        <div className="flex gap-2">
+        <div className="flex gap-1 border-b border-cy-border">
           {STATUS_TABS.map((tab) => (
             <button
               key={tab}
               onClick={() => setStatusFilter(tab)}
-              className={`px-3 py-1 rounded text-sm capitalize ${
+              className={`px-4 py-2 text-xs font-display font-medium tracking-[0.1em] uppercase border-b-2 transition-colors duration-200 ${
                 statusFilter === tab
-                  ? "bg-blue-600 text-white"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "border-cy text-cy"
+                  : "border-transparent text-ink-100 hover:text-ink-50"
               }`}
             >
               {tab}
@@ -159,78 +157,68 @@ export default function ScannerPage() {
         </div>
 
         {isLoading ? (
-          <div className="text-slate-400">Loading...</div>
+          <div className="text-ink-100 font-mono text-sm">Loading...</div>
         ) : jobs.length === 0 ? (
-          <div className="text-slate-500 text-center py-12">
-            No jobs found. Click "+ Add Job" to scan a job description.
+          <div className="text-ink-200 text-center py-12 font-mono text-sm">
+            No jobs found. Click &quot;+ Add Job&quot; to scan a job description.
           </div>
         ) : (
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-slate-400 border-b border-slate-700">
-                <th className="pb-2 font-medium">Score</th>
-                <th className="pb-2 font-medium">Title</th>
-                <th className="pb-2 font-medium">Company</th>
-                <th className="pb-2 font-medium">Status</th>
-                <th className="pb-2 font-medium">Actions</th>
+              <tr className="text-left border-b border-cy-border">
+                <th className="pb-2 section-label">Score</th>
+                <th className="pb-2 section-label">Title</th>
+                <th className="pb-2 section-label">Company</th>
+                <th className="pb-2 section-label">Status</th>
+                <th className="pb-2 section-label">Actions</th>
               </tr>
             </thead>
             <tbody>
               {jobs.map((job) => {
                 const score = job.latest_score?.score ?? 0;
                 const gated = !!job.latest_score?.gated_by;
+                const scoreColor = gated ? "#f87171" : score >= 70 ? "#34d399" : score >= 40 ? "#fbbf24" : "#4a5568";
                 return (
                   <tr
                     key={job.id}
                     onClick={() => setSelectedJobId(job.id)}
-                    className={`border-b border-slate-800 cursor-pointer hover:bg-slate-800/50 ${
-                      selectedJobId === job.id ? "bg-slate-800" : ""
+                    className={`border-b border-cy-border/50 cursor-pointer transition-colors duration-150 hover:bg-cy-dim ${
+                      selectedJobId === job.id ? "bg-cy-dim" : ""
                     }`}
                   >
-                    <td className="py-2">
-                      <span
-                        className={`inline-block w-10 text-center rounded text-xs font-bold py-0.5 ${
-                          gated
-                            ? "bg-red-900/50 text-red-400"
-                            : score >= 70
-                            ? "bg-green-900/50 text-green-400"
-                            : score >= 40
-                            ? "bg-yellow-900/50 text-yellow-400"
-                            : "bg-slate-700 text-slate-400"
-                        }`}
-                      >
-                        {gated ? "G" : score}
-                      </span>
+                    <td className="py-3 w-24">
+                      <div className="flex items-center gap-2">
+                        <div className="w-8 text-right font-mono text-xs font-medium" style={{ color: scoreColor }}>
+                          {gated ? "G" : score}
+                        </div>
+                        {!gated && (
+                          <div className="flex-1 h-0.5 bg-ink-300 rounded-sm overflow-hidden">
+                            <div className="h-full rounded-sm transition-all" style={{ width: `${score}%`, backgroundColor: scoreColor }} />
+                          </div>
+                        )}
+                      </div>
                     </td>
-                    <td className="py-2 text-slate-200">{job.title}</td>
-                    <td className="py-2 text-slate-400">{job.company}</td>
-                    <td className="py-2">
-                      <span
-                        className={`text-xs px-2 py-0.5 rounded capitalize ${
-                          job.status === "shortlisted"
-                            ? "bg-green-900/30 text-green-400"
-                            : job.status === "ignored"
-                            ? "bg-slate-700 text-slate-500"
-                            : job.status === "applied"
-                            ? "bg-blue-900/30 text-blue-400"
-                            : "bg-slate-700 text-slate-300"
-                        }`}
-                      >
-                        {job.status}
-                      </span>
+                    <td className="py-3 text-ink-50">{job.title}</td>
+                    <td className="py-3 text-ink-100">{job.company}</td>
+                    <td className="py-3">
+                      <span className={`font-mono text-[10px] uppercase tracking-wider ${
+                        job.status === "shortlisted" ? "text-emerald-400" :
+                        job.status === "applied" ? "text-cy" :
+                        job.status === "ignored" ? "text-ink-200" : "text-ink-100"
+                      }`}>{job.status}</span>
                     </td>
-                    <td className="py-2">
-                      <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
+                    <td className="py-3">
+                      <div className="flex gap-2" onClick={(e) => e.stopPropagation()}>
                         <button
                           onClick={() => updateStatus.mutate({ id: job.id, status: "shortlisted" })}
-                          className="text-xs px-2 py-0.5 text-green-400 hover:bg-green-900/30 rounded"
+                          className="text-xs text-emerald-400 hover:text-emerald-300 font-mono transition-colors"
                           title="Shortlist"
                         >
                           ★
                         </button>
                         <button
                           onClick={() => updateStatus.mutate({ id: job.id, status: "ignored" })}
-                          className="text-xs px-2 py-0.5 text-slate-500 hover:bg-slate-700 rounded"
+                          className="text-xs text-ink-200 hover:text-red-400 font-mono transition-colors"
                           title="Ignore"
                         >
                           ✕
@@ -253,7 +241,7 @@ export default function ScannerPage() {
       )}
 
       {showRules && (
-        <div className="w-96 border-l border-slate-700 pl-6 overflow-y-auto">
+        <div className="w-96 border-l border-cy-border pl-6 overflow-y-auto">
           <ScoringRules />
         </div>
       )}
