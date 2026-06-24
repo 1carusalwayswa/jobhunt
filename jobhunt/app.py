@@ -24,6 +24,9 @@ def create_app(data_dir: Path = DEFAULT_DATA_DIR) -> FastAPI:
     from jobhunt.api.settings import router as settings_router
     app.include_router(settings_router, prefix="/api/settings")
 
+    from jobhunt.api.profile import router as profile_router
+    app.include_router(profile_router, prefix="/api/profile")
+
     if STATIC_DIR.is_dir():
         app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
 
