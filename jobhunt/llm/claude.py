@@ -4,7 +4,7 @@ import anthropic
 
 from .base import LLMProvider, Message
 
-DEFAULT_MODEL = "claude-sonnet-4-20250514"
+DEFAULT_MODEL = "claude-sonnet-4-6"
 
 
 class ClaudeProvider(LLMProvider):
