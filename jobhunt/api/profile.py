@@ -17,7 +17,9 @@ def get_profile(request: Request):
     profile = svc.get()
     if profile is None:
         return None
-    return profile.model_dump()
+    data = profile.model_dump()
+    data["completeness_score"] = profile.completeness_score
+    return data
 
 
 @router.put("")
@@ -25,7 +27,9 @@ def save_profile(request: Request, body: dict):
     svc = _get_service(request)
     profile = Profile(**body)
     saved = svc.save(profile)
-    return saved.model_dump()
+    data = saved.model_dump()
+    data["completeness_score"] = saved.completeness_score
+    return data
 
 
 @router.get("/validate")
@@ -47,9 +51,15 @@ async def import_cv(request: Request, file: UploadFile = File(...)):
 
     content = await file.read()
     text = content.decode("utf-8", errors="ignore")
-    profile = await svc.import_cv(text, llm)
+    try:
+        profile = await svc.import_cv(text, llm)
+    except ValueError as e:
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=422, content={"error": str(e)})
     saved = svc.save(profile)
-    return saved.model_dump()
+    data = saved.model_dump()
+    data["completeness_score"] = saved.completeness_score
+    return data
 
 
 @router.post("/chat")

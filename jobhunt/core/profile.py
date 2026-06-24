@@ -109,5 +109,14 @@ class ProfileService:
             Message(role="system", content="You are a structured data extractor. Output only valid JSON."),
             Message(role="user", content=prompt),
         ])
-        data = json.loads(response)
+        cleaned = response.strip()
+        if cleaned.startswith("```"):
+            cleaned = cleaned.split("\n", 1)[1] if "\n" in cleaned else cleaned[3:]
+            if cleaned.endswith("```"):
+                cleaned = cleaned[:-3]
+            cleaned = cleaned.strip()
+        try:
+            data = json.loads(cleaned)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"LLM returned invalid JSON: {e}") from e
         return Profile(**data)
