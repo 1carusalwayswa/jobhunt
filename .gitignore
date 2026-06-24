@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.egg-info/
+dist/
+build/
+.venv/
+node_modules/
+jobhunt/static/
+frontend/dist/
+.pytest_cache/
