@@ -19,3 +19,7 @@ export function apiPut<T>(path: string, body: unknown): Promise<T> {
 export function apiPost<T>(path: string, body: unknown): Promise<T> {
   return apiFetch(path, { method: "POST", body: JSON.stringify(body) });
 }
+
+export function apiDelete<T>(path: string): Promise<T> {
+  return apiFetch(path, { method: "DELETE" });
+}
