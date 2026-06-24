@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JobHunt 使用指南</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --border: #334155;
+    --text: #e2e8f0;
+    --text-muted: #94a3b8;
+    --accent: #3b82f6;
+    --accent-light: #60a5fa;
+    --green: #22c55e;
+    --orange: #f59e0b;
+    --red: #ef4444;
+    --code-bg: #0d1117;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.7;
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 2rem 1.5rem 4rem;
+  }
+  h1 {
+    font-size: 2rem;
+    font-weight: 800;
+    margin-bottom: 0.25rem;
+    color: var(--accent-light);
+  }
+  h1 + blockquote {
+    color: var(--text-muted);
+    font-size: 1.05rem;
+    border: none;
+    padding: 0;
+    margin-bottom: 2.5rem;
+    background: none;
+  }
+  h2 {
+    font-size: 1.4rem;
+    font-weight: 700;
+    margin-top: 3rem;
+    margin-bottom: 1rem;
+    padding-bottom: 0.4rem;
+    border-bottom: 2px solid var(--accent);
+    color: var(--accent-light);
+  }
+  h3 {
+    font-size: 1.15rem;
+    font-weight: 600;
+    margin-top: 2rem;
+    margin-bottom: 0.75rem;
+    color: var(--text);
+  }
+  h4 {
+    font-size: 1rem;
+    font-weight: 600;
+    margin-top: 1.5rem;
+    margin-bottom: 0.5rem;
+    color: var(--text-muted);
+  }
+  p { margin-bottom: 0.75rem; }
+  a { color: var(--accent-light); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 2.5rem 0;
+  }
+  code {
+    font-family: "SF Mono", "Fira Code", "JetBrains Mono", monospace;
+    font-size: 0.88em;
+    background: var(--code-bg);
+    padding: 0.15em 0.4em;
+    border-radius: 4px;
+    color: var(--accent-light);
+  }
+  pre {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1rem 1.25rem;
+    overflow-x: auto;
+    margin-bottom: 1rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    padding: 0;
+    color: var(--text);
+    font-size: 0.85rem;
+  }
+  .comment { color: #6b7280; }
+  .cmd { color: var(--green); }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 1.25rem;
+    font-size: 0.92rem;
+  }
+  th {
+    text-align: left;
+    padding: 0.6rem 0.75rem;
+    background: var(--surface);
+    border-bottom: 2px solid var(--accent);
+    color: var(--accent-light);
+    font-weight: 600;
+  }
+  td {
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+  }
+  tr:hover td { background: rgba(59, 130, 246, 0.05); }
+  blockquote {
+    background: var(--surface);
+    border-left: 4px solid var(--accent);
+    padding: 0.75rem 1rem;
+    margin-bottom: 1rem;
+    border-radius: 0 6px 6px 0;
+    color: var(--text-muted);
+  }
+  ul, ol { margin-bottom: 0.75rem; padding-left: 1.5rem; }
+  li { margin-bottom: 0.3rem; }
+  .badge {
+    display: inline-block;
+    padding: 0.15em 0.5em;
+    border-radius: 4px;
+    font-size: 0.82em;
+    font-weight: 600;
+    font-family: monospace;
+  }
+  .badge-gate { background: rgba(239, 68, 68, 0.15); color: var(--red); }
+  .badge-cap { background: rgba(245, 158, 11, 0.15); color: var(--orange); }
+  .badge-tier { background: rgba(59, 130, 246, 0.15); color: var(--accent-light); }
+  .badge-status { background: var(--surface); color: var(--text-muted); border: 1px solid var(--border); }
+  .pipeline {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 1rem 0 1.5rem;
+    font-size: 0.95rem;
+    font-weight: 600;
+  }
+  .pipeline .step {
+    padding: 0.4rem 1rem;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .pipeline .arrow { color: var(--text-muted); font-size: 1.2rem; }
+  .pipeline .step-gate { border-color: var(--red); color: var(--red); }
+  .pipeline .step-cap { border-color: var(--orange); color: var(--orange); }
+  .pipeline .step-tier { border-color: var(--accent); color: var(--accent-light); }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1rem 1.25rem;
+    margin-bottom: 1rem;
+  }
+  .card-title {
+    font-weight: 600;
+    color: var(--accent-light);
+    margin-bottom: 0.3rem;
+  }
+  .tree { font-family: monospace; font-size: 0.88rem; line-height: 1.6; color: var(--text-muted); }
+  .tree .file { color: var(--text); }
+  .tree .comment { color: #6b7280; }
+  .section-num {
+    display: inline-block;
+    width: 1.8rem;
+    height: 1.8rem;
+    line-height: 1.8rem;
+    text-align: center;
+    border-radius: 50%;
+    background: var(--accent);
+    color: white;
+    font-size: 0.85rem;
+    font-weight: 700;
+    margin-right: 0.5rem;
+  }
+  @media (max-width: 640px) {
+    body { padding: 1rem; }
+    h1 { font-size: 1.5rem; }
+    h2 { font-size: 1.2rem; }
+    table { font-size: 0.85rem; }
+    .pipeline { flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+
+<h1>JobHunt 使用指南</h1>
+<blockquote>本地求职自动化平台 — 建档、扫描、打分、投递一站式搞定</blockquote>
+
+<!-- ============================================ -->
+<h2>快速开始</h2>
+
+<h3>安装</h3>
+<pre><code><span class="comment"># 从源码安装</span>
+<span class="cmd">cd</span> ~/Projects/jobhunt
+<span class="cmd">pip install</span> -e .
+
+<span class="comment"># 安装前端依赖并构建</span>
+<span class="cmd">cd</span> frontend && <span class="cmd">npm install</span> && <span class="cmd">npm run build</span> && <span class="cmd">cd</span> ..</code></pre>
+
+<h3>首次配置</h3>
+<pre><code><span class="comment"># 交互式配置向导</span>
+<span class="cmd">jobhunt setup</span>
+
+<span class="comment"># 或非交互式</span>
+<span class="cmd">jobhunt setup</span> --provider claude --api-key sk-ant-xxx</code></pre>
+
+<p>配置文件保存在 <code>~/.jobhunt/config.toml</code>，数据库在 <code>~/.jobhunt/data.db</code>。</p>
+
+<h3>启动</h3>
+<pre><code><span class="comment"># 启动服务（自动打开浏览器）</span>
+<span class="cmd">jobhunt serve</span>
+
+<span class="comment"># 指定端口 / 不打开浏览器 / 开发模式</span>
+<span class="cmd">jobhunt serve</span> --port 8580 --no-open --dev</code></pre>
+
+<p>访问 <code>http://localhost:8580</code> 即可使用。</p>
+
+<hr>
+
+<!-- ============================================ -->
+<h2>四个模块</h2>
+
+<!-- Profile -->
+<h3><span class="section-num">1</span>Profile — 个人建档</h3>
+<p><strong>路径：</strong> 首页 <code>/</code></p>
+<p>在这里录入个人资料，供后续打分和生成简历使用。</p>
+
+<table>
+<tr><th>字段</th><th>说明</th></tr>
+<tr><td><strong>基本信息</strong></td><td>姓名、邮箱、所在地、工作许可、工作年限</td></tr>
+<tr><td><strong>工作经历</strong></td><td>公司、职位、时间段、工作要点、使用技能</td></tr>
+<tr><td><strong>技能矩阵</strong></td><td>技能名 + 熟练度（<code>experienced</code> / <code>working_knowledge</code> / <code>learning</code>）</td></tr>
+<tr><td><strong>教育背景</strong></td><td>院校、学位、相关课程</td></tr>
+</table>
+
+<p>页面会实时显示<strong>完整度评分</strong>（0-100），确保信息齐全后再开始扫描。</p>
+
+<div class="card">
+<div class="card-title">导入 CV</div>
+<p style="margin:0; color: var(--text-muted);">你也可以把 PDF/文本格式的简历通过 Profile 页面的聊天功能导入——LLM 会自动解析结构化数据。</p>
+</div>
+
+<hr>
+
+<!-- Scanner -->
+<h3><span class="section-num">2</span>Scanner — 职位扫描与打分</h3>
+<p><strong>路径：</strong> <code>/scanner</code></p>
+
+<h4>手动扫描</h4>
+<p>点击「Manual Scan」，填入职位信息（Title、Company、Location、JD Text），提交后系统自动执行<strong>三阶段打分流程</strong>：</p>
+
+<div class="pipeline">
+  <span class="step step-gate">Gate 门控</span>
+  <span class="arrow">→</span>
+  <span class="step step-cap">Cap 上限</span>
+  <span class="arrow">→</span>
+  <span class="step step-tier">Tier LLM 评分</span>
+</div>
+
+<table>
+<tr><th>阶段</th><th>作用</th><th>示例</th></tr>
+<tr>
+  <td><span class="badge badge-gate">Gate</span></td>
+  <td>硬性筛选，不满足则直接 0 分</td>
+  <td>JD 是纯瑞典语 → 排除</td>
+</tr>
+<tr>
+  <td><span class="badge badge-cap">Cap</span></td>
+  <td>限制最高得分</td>
+  <td>纯 C 主栈岗 → 最高 55 分</td>
+</tr>
+<tr>
+  <td><span class="badge badge-tier">Tier</span></td>
+  <td>LLM 综合评分 + 理由</td>
+  <td>结合 Profile 和 JD 输出 0-100 分</td>
+</tr>
+</table>
+
+<h4>打分规则编辑</h4>
+<p>点击「Scoring Rules」可查看和编辑所有规则，每条可独立启用/禁用、编辑配置或删除（内置规则不可删）。</p>
+
+<h4>职位管理</h4>
+<p>扫描结果以列表展示，支持按状态筛选：</p>
+<p>
+  <span class="badge badge-status">new</span>
+  <span class="badge badge-status">shortlisted</span>
+  <span class="badge badge-status">applied</span>
+  <span class="badge badge-status">ignored</span>
+</p>
+<p>点击任意职位打开详情侧边栏，查看完整 JD、打分详情和匹配技能。</p>
+
+<h4>自动扫描</h4>
+<p>在页面底部可以开启/关闭自动扫描和设置间隔时间。</p>
+
+<hr>
+
+<!-- Apply -->
+<h3><span class="section-num">3</span>Apply — 投递材料生成</h3>
+<p><strong>路径：</strong> <code>/apply</code></p>
+
+<h4>流程</h4>
+<ol>
+  <li>在 Scanner 页找到目标职位，记住 Job ID</li>
+  <li>进入 Apply 页面，点击「Create Application」，输入 Job ID</li>
+  <li>点击「Generate Resume」— LLM 根据 Profile + JD 生成 LaTeX 简历</li>
+  <li>点击「Generate Cover Letter」— 同理生成求职信</li>
+  <li>在线编辑 LaTeX 源码（如需微调）</li>
+  <li>导出为 PDF（需要本地安装 TeX）</li>
+</ol>
+
+<h4>PDF 导出</h4>
+<pre><code><span class="comment"># macOS 安装 TeX</span>
+<span class="cmd">brew install</span> --cask mactex-no-gui</code></pre>
+<p>安装后即可在 Apply 页面直接导出 PDF。</p>
+
+<hr>
+
+<!-- Settings -->
+<h3><span class="section-num">4</span>Settings — 系统设置</h3>
+<p><strong>路径：</strong> <code>/settings</code></p>
+
+<table>
+<tr><th>Provider</th><th>需要 API Key</th><th>说明</th></tr>
+<tr><td><strong>Claude</strong></td><td>是</td><td>默认使用 <code>claude-sonnet-4-6</code></td></tr>
+<tr><td><strong>OpenAI</strong></td><td>是</td><td>兼容 OpenAI API 格式</td></tr>
+<tr><td><strong>Ollama</strong></td><td>否</td><td>本地模型，默认 <code>localhost:11434</code></td></tr>
+</table>
+
+<p>选择 provider → 输入 API Key → Save → Test Connection 验证。</p>
+
+<hr>
+
+<!-- ============================================ -->
+<h2>Claude Max 用户（无 API Key）</h2>
+
+<p>如果你是 Claude Max 订阅用户，没有 API Key，可以使用内置的 <strong>Claude Proxy</strong>：</p>
+
+<pre><code><span class="comment"># 终端 1：启动反代</span>
+<span class="cmd">python</span> scripts/claude_proxy.py --port 8900
+
+<span class="comment"># 终端 2：启动 JobHunt</span>
+<span class="cmd">jobhunt serve</span></code></pre>
+
+<p>然后编辑 <code>~/.jobhunt/config.toml</code>：</p>
+<pre><code>[llm]
+provider = "claude"
+api_key = "proxy"          <span class="comment"># 任意非空字符串</span>
+claude_url = "http://localhost:8900"</code></pre>
+
+<p>反代通过 <code>claude -p</code> CLI 转发请求，无需 API Key。</p>
+
+<hr>
+
+<!-- ============================================ -->
+<h2>开发模式</h2>
+
+<pre><code><span class="comment"># 后端（热重载）</span>
+<span class="cmd">jobhunt serve</span> --dev --no-open --port 8580
+
+<span class="comment"># 前端（Vite dev server，自动代理 /api → 8580）</span>
+<span class="cmd">cd</span> frontend && <span class="cmd">npm run dev</span></code></pre>
+
+<p>访问 <code>http://localhost:5173</code> 使用前端开发服务器。</p>
+
+<h3>运行测试</h3>
+<pre><code><span class="comment"># 单元测试 + mock E2E（快，~2 秒）</span>
+<span class="cmd">pytest</span> tests/ --ignore=tests/test_e2e_proxy.py
+
+<span class="comment"># 反代集成测试（需要 claude CLI，~100 秒）</span>
+<span class="cmd">pytest</span> tests/test_e2e_proxy.py -v -s</code></pre>
+
+<hr>
+
+<!-- ============================================ -->
+<h2>数据存储</h2>
+
+<p>所有数据保存在 <code>~/.jobhunt/</code> 目录：</p>
+
+<div class="tree">
+~/.jobhunt/<br>
+├── <span class="file">config.toml</span> &nbsp;&nbsp;<span class="comment"># 配置文件</span><br>
+├── <span class="file">data.db</span> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="comment"># SQLite 数据库（WAL 模式）</span><br>
+└── <span class="file">exports/</span> &nbsp;&nbsp;&nbsp;&nbsp;<span class="comment"># PDF 导出文件</span>
+</div>
+
+<br>
+
+<table>
+<tr><th>表</th><th>内容</th></tr>
+<tr><td><code>profiles</code></td><td>个人档案（JSON）</td></tr>
+<tr><td><code>jobs</code></td><td>扫描到的职位</td></tr>
+<tr><td><code>scores</code></td><td>打分记录</td></tr>
+<tr><td><code>scoring_rules</code></td><td>打分规则</td></tr>
+<tr><td><code>applications</code></td><td>申请记录</td></tr>
+<tr><td><code>documents</code></td><td>生成的文档（LaTeX）</td></tr>
+<tr><td><code>settings</code></td><td>系统设置</td></tr>
+<tr><td><code>calibrations</code></td><td>打分校准反馈</td></tr>
+</table>
+
+<hr>
+
+<!-- ============================================ -->
+<h2>常见问题</h2>
+
+<div class="card">
+<div class="card-title">Q: Scan 报 500 错误？</div>
+<p style="margin:0; color: var(--text-muted);">确认 LLM 配置正确：Settings → Test Connection。如果没有 API Key，先配置好 provider 或使用 Claude Proxy。无 LLM 时仍可扫描，但评分为 0（仅走 Gate 规则）。</p>
+</div>
+
+<div class="card">
+<div class="card-title">Q: PDF 导出失败？</div>
+<p style="margin:0; color: var(--text-muted);">需要安装 TeX：<code>brew install --cask mactex-no-gui</code>（macOS）或 <code>apt install texlive-latex-base</code>（Ubuntu）。</p>
+</div>
+
+<div class="card">
+<div class="card-title">Q: 如何备份数据？</div>
+<p style="margin:0; color: var(--text-muted);">拷贝 <code>~/.jobhunt/data.db</code> 即可，这是一个标准 SQLite 文件。</p>
+</div>
+
+<div class="card">
+<div class="card-title">Q: 如何重置所有数据？</div>
+<p style="margin:0; color: var(--text-muted);">删除 <code>~/.jobhunt/data.db</code>，重启服务会自动创建新数据库。</p>
+</div>
+
+<hr>
+<p style="text-align: center; color: var(--text-muted); font-size: 0.85rem; margin-top: 2rem;">
+  JobHunt v0.1.0 · FastAPI + React + SQLite · 本地运行，数据不离开你的电脑
+</p>
+
+</body>
+</html>
