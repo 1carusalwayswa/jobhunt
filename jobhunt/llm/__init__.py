@@ -11,9 +11,13 @@ def get_provider(config: Config) -> LLMProvider:
     api_key = config.get("llm.api_key") or ""
 
     if provider == "claude":
+        if not api_key:
+            raise ValueError("Claude API key not configured")
         base_url = config.get("llm.claude_url")
         return ClaudeProvider(api_key=api_key, base_url=base_url)
     elif provider == "openai":
+        if not api_key:
+            raise ValueError("OpenAI API key not configured")
         base_url = config.get("llm.openai_url")
         return OpenAIProvider(api_key=api_key, base_url=base_url)
     elif provider == "ollama":

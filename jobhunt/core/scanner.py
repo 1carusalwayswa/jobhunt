@@ -11,7 +11,7 @@ class JobService:
         cur = self._db.execute(
             "INSERT INTO jobs (title, company, location, source_url, jd_text, source) VALUES (?, ?, ?, ?, ?, ?)",
             (data["title"], data["company"], data.get("location", ""),
-             data.get("source_url", ""), data.get("jd_text", ""), data.get("source", "manual")),
+             data.get("source_url") or None, data.get("jd_text", ""), data.get("source", "manual")),
         )
         return self.get_job(cur.lastrowid)
 

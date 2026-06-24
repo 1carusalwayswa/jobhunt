@@ -47,7 +47,7 @@ Python (experienced), React (working knowledge)
     result = asyncio.run(generate_resume(sample_profile, sample_job, provider))
     assert r"\documentclass" in result
     assert "Alice Chen" in result
-    mock_app.state.custom_reply = None
+    del mock_app.state.custom_reply
 
 
 def test_generate_cover_letter(mock_server, sample_profile, sample_job):
@@ -64,4 +64,4 @@ I am writing to apply for the Senior Backend Engineer position.
     result = asyncio.run(generate_cover_letter(sample_profile, sample_job, provider))
     assert r"\documentclass" in result
     assert "DataCorp" in result
-    mock_app.state.custom_reply = None
+    del mock_app.state.custom_reply
