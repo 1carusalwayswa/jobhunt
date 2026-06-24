@@ -51,11 +51,12 @@ async def claude_messages(request: Request):
             yield f"event: message_delta\ndata: {json.dumps(msg_delta)}\n\n"
             yield f"event: message_stop\ndata: {json.dumps({'type': 'message_stop'})}\n\n"
         return StreamingResponse(generate(), media_type="text/event-stream")
+    reply = getattr(mock_app.state, "custom_reply", MOCK_REPLY)
     return {
         "id": "msg_mock",
         "type": "message",
         "role": "assistant",
-        "content": [{"type": "text", "text": MOCK_REPLY}],
+        "content": [{"type": "text", "text": reply}],
         "model": body.get("model", "mock"),
         "stop_reason": "end_turn",
         "usage": {"input_tokens": 10, "output_tokens": 5},
