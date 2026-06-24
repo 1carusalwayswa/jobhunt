@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+
+from jobhunt.core.apply import ApplicationService
+from jobhunt.core.scanner import JobService
+from jobhunt.core.profile import ProfileService
+
+router = APIRouter(prefix="/apply", tags=["apply"])
+
+
+def _get_app_svc(request: Request) -> ApplicationService:
+    return ApplicationService(request.app.state.db)
+
+
+def _get_job_svc(request: Request) -> JobService:
+    return JobService(request.app.state.db)
+
+
+@router.get("/applications")
+def list_applications(request: Request, job_id: int | None = None):
+    svc = _get_app_svc(request)
+    return svc.list_applications(job_id=job_id)
+
+
+@router.post("/applications")
+def create_application(request: Request, body: dict):
+    svc = _get_app_svc(request)
+    job_id = body.get("job_id")
+    if not job_id:
+        return JSONResponse(status_code=400, content={"error": "job_id required"})
+    job_svc = _get_job_svc(request)
+    job = job_svc.get_job(job_id)
+    if not job:
+        return JSONResponse(status_code=404, content={"error": "Job not found"})
+    app = svc.create_application(job_id)
+    return app
+
+
+@router.get("/applications/{app_id}")
+def get_application(request: Request, app_id: int):
+    svc = _get_app_svc(request)
+    app = svc.get_application(app_id)
+    if not app:
+        return JSONResponse(status_code=404, content={"error": "Application not found"})
+    docs = svc.list_documents(app_id)
+    return {**app, "documents": docs}
+
+
+@router.put("/applications/{app_id}/status")
+def update_app_status(request: Request, app_id: int, body: dict):
+    svc = _get_app_svc(request)
+    svc.update_status(app_id, body["status"])
+    return {"ok": True}
+
+
+@router.post("/applications/{app_id}/documents")
+def save_document(request: Request, app_id: int, body: dict):
+    svc = _get_app_svc(request)
+    doc = svc.save_document(
+        app_id,
+        body["doc_type"],
+        body["latex_source"],
+        body.get("user_edits"),
+    )
+    return doc
+
+
+@router.post("/applications/{app_id}/generate/{doc_type}")
+async def generate_document(request: Request, app_id: int, doc_type: str):
+    from jobhunt.core.generator import generate_resume, generate_cover_letter
+    from jobhunt.llm import get_provider
+
+    svc = _get_app_svc(request)
+    app = svc.get_application(app_id)
+    if not app:
+        return JSONResponse(status_code=404, content={"error": "Application not found"})
+
+    job_svc = _get_job_svc(request)
+    job = job_svc.get_job(app["job_id"])
+    profile_svc = ProfileService(request.app.state.db)
+    profile = profile_svc.get()
+
+    if not profile:
+        return JSONResponse(status_code=400, content={"error": "No profile found"})
+
+    try:
+        llm = get_provider(request.app.state.config)
+    except Exception:
+        return JSONResponse(status_code=500, content={"error": "LLM not configured"})
+
+    if doc_type == "resume":
+        latex = await generate_resume(profile, job, llm)
+    elif doc_type == "cover_letter":
+        latex = await generate_cover_letter(profile, job, llm)
+    else:
+        return JSONResponse(status_code=400, content={"error": f"Invalid doc_type: {doc_type}"})
+
+    doc = svc.save_document(app_id, doc_type, latex)
+    return doc
+
+
+@router.post("/applications/{app_id}/export/{doc_id}")
+def export_pdf(request: Request, app_id: int, doc_id: int):
+    from jobhunt.core.pdf_export import compile_latex, check_tex_installed
+
+    if not check_tex_installed():
+        return JSONResponse(status_code=400, content={
+            "error": "TeX not installed. Install TeX Live or MiKTeX to export PDFs.",
+            "tex_installed": False,
+        })
+
+    svc = _get_app_svc(request)
+    doc = svc.get_document(doc_id)
+    if not doc:
+        return JSONResponse(status_code=404, content={"error": "Document not found"})
+
+    config = request.app.state.config
+    export_dir = config.data_dir / "exports" / str(app_id)
+    pdf_path = compile_latex(doc["latex_source"], export_dir)
+
+    if pdf_path:
+        from fastapi.responses import FileResponse
+        return FileResponse(pdf_path, media_type="application/pdf", filename=f"{doc['doc_type']}.pdf")
+    return JSONResponse(status_code=500, content={"error": "PDF compilation failed"})
