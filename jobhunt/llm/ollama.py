@@ -1,3 +1,4 @@
+import json
 from collections.abc import AsyncIterator
 
 import httpx
@@ -28,8 +29,6 @@ class OllamaProvider(LLMProvider):
     async def stream(
         self, messages: list[Message], model: str | None = None
     ) -> AsyncIterator[str]:
-        import json as json_mod
-
         chat = [{"role": m.role, "content": m.content} for m in messages]
         async with httpx.AsyncClient() as client:
             async with client.stream(
@@ -41,6 +40,6 @@ class OllamaProvider(LLMProvider):
                 resp.raise_for_status()
                 async for line in resp.aiter_lines():
                     if line:
-                        data = json_mod.loads(line)
+                        data = json.loads(line)
                         if content := data.get("message", {}).get("content"):
                             yield content

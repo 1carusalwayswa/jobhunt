@@ -13,7 +13,6 @@ runs the prompt through `claude -p`, and returns a standard response.
 import argparse
 import json
 import subprocess
-import time
 import uuid
 
 import uvicorn
@@ -83,5 +82,5 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8900)
     args = parser.parse_args()
     print(f"Claude proxy running at http://localhost:{args.port}")
-    print("Configure jobhunt: llm.claude_url = http://localhost:{args.port}")
+    print(f"Configure jobhunt: llm.claude_url = http://localhost:{args.port}")
     uvicorn.run(app, host="127.0.0.1", port=args.port)
