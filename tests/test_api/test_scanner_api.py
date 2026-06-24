@@ -1,0 +1,67 @@
+import json
+import pytest
+from starlette.testclient import TestClient
+from jobhunt.app import create_app
+
+
+@pytest.fixture
+def client(tmp_data_dir):
+    app = create_app(data_dir=tmp_data_dir)
+    with TestClient(app) as c:
+        yield c
+
+
+def test_list_jobs_empty(client):
+    resp = client.get("/api/jobs")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["jobs"] == []
+    assert data["total"] == 0
+
+
+def test_scoring_rules_seed_and_list(client):
+    resp = client.get("/api/scoring-rules")
+    assert resp.status_code == 200
+    rules = resp.json()
+    assert len(rules) >= 3
+
+
+def test_create_custom_rule(client):
+    resp = client.post("/api/scoring-rules", json={
+        "type": "gate", "name": "test_rule",
+        "description": "Test gate",
+        "config": json.dumps({"field": "company", "op": "contains", "value": "Bad"}),
+    })
+    assert resp.status_code == 200
+    assert resp.json()["name"] == "test_rule"
+    assert resp.json()["is_builtin"] == 0
+
+
+def test_toggle_rule(client):
+    rules = client.get("/api/scoring-rules").json()
+    rule_id = rules[0]["id"]
+    resp = client.put(f"/api/scoring-rules/{rule_id}/toggle", json={"enabled": False})
+    assert resp.status_code == 200
+    updated = client.get("/api/scoring-rules").json()
+    toggled = [r for r in updated if r["id"] == rule_id][0]
+    assert toggled["enabled"] == 0
+
+
+def test_scanner_status(client):
+    resp = client.get("/api/scanner/status")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "enabled" in data
+    assert "interval_hours" in data
+
+
+def test_update_job_status(client):
+    # Create a job directly via the DB for testing
+    from jobhunt.core.scanner import JobService
+    job_svc = JobService(client.app.state.db)
+    job = job_svc.create_job({
+        "title": "Test Job", "company": "Co", "jd_text": "desc", "source": "manual",
+    })
+    resp = client.put(f"/api/jobs/{job['id']}/status", json={"status": "shortlisted"})
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "shortlisted"
