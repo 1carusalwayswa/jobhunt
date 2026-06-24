@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch, apiPut, apiPost } from "../api/client";
 import JobDetail from "../components/JobDetail";
+import ScoringRules from "../components/ScoringRules";
 
 interface Score {
   id: number;
@@ -34,6 +35,7 @@ export default function ScannerPage() {
   const qc = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [selectedJobId, setSelectedJobId] = useState<number | null>(null);
+  const [showRules, setShowRules] = useState(false);
   const [showScanForm, setShowScanForm] = useState(false);
   const [scanForm, setScanForm] = useState({ title: "", company: "", location: "", jd_text: "" });
 
@@ -84,6 +86,14 @@ export default function ScannerPage() {
               />
               Auto-scan
             </label>
+            <button
+              onClick={() => setShowRules(!showRules)}
+              className={`px-3 py-1.5 rounded-lg text-sm font-medium ${
+                showRules ? "bg-slate-600 text-white" : "border border-slate-600 text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Rules
+            </button>
             <button
               onClick={() => setShowScanForm(!showScanForm)}
               className="px-3 py-1.5 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-500"
@@ -240,6 +250,12 @@ export default function ScannerPage() {
           jobId={selectedJobId}
           onClose={() => setSelectedJobId(null)}
         />
+      )}
+
+      {showRules && (
+        <div className="w-96 border-l border-slate-700 pl-6 overflow-y-auto">
+          <ScoringRules />
+        </div>
       )}
     </div>
   );
