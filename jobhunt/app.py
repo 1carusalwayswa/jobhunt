@@ -1,5 +1,7 @@
+from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI, Request
+
+from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from jobhunt.config import Config, DEFAULT_DATA_DIR
@@ -8,12 +10,25 @@ from jobhunt.db.engine import Database
 STATIC_DIR = Path(__file__).parent / "static"
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # startup
+    from jobhunt.core.scheduler import SchedulerService
+    scheduler = SchedulerService(app.state.config, app.state.db)
+    app.state.scheduler = scheduler
+    scheduler.start()
+    yield
+    # shutdown
+    scheduler.stop()
+    app.state.db.close()
+
+
 def create_app(data_dir: Path = DEFAULT_DATA_DIR) -> FastAPI:
     config = Config(data_dir=data_dir)
     db = Database(config.db_path)
     db.init_schema()
 
-    app = FastAPI(title="JobHunt", docs_url="/api/docs")
+    app = FastAPI(title="JobHunt", docs_url="/api/docs", lifespan=lifespan)
     app.state.db = db
     app.state.config = config
 
