@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
+from jobhunt.core.fetcher import FetcherService
 from jobhunt.core.scanner import JobService
 from jobhunt.core.scanner_service import ScannerService
 from jobhunt.core.scoring_rules import ScoringRulesService
@@ -20,6 +21,10 @@ def _rules_svc(request: Request) -> ScoringRulesService:
 
 def _scanner_svc(request: Request) -> ScannerService:
     return ScannerService(request.app.state.db)
+
+
+def _fetcher_svc(request: Request) -> FetcherService:
+    return FetcherService(request.app.state.db)
 
 
 # --- Jobs ---
@@ -146,3 +151,100 @@ def delete_rule(request: Request, rule_id: int):
     except ValueError as e:
         from fastapi.responses import JSONResponse
         return JSONResponse(status_code=400, content={"error": str(e)})
+
+
+# --- Search Config ---
+
+@router.get("/search-config")
+def get_search_config(request: Request):
+    return _fetcher_svc(request).get_search_config()
+
+
+@router.put("/search-config")
+def update_search_config(request: Request, body: dict):
+    return _fetcher_svc(request).save_search_config(body)
+
+
+# --- Search Lanes ---
+
+@router.get("/search-lanes")
+def list_lanes(request: Request):
+    return _fetcher_svc(request).get_all_lanes()
+
+
+@router.post("/search-lanes")
+def create_lane(request: Request, body: dict):
+    return _fetcher_svc(request).create_lane(body)
+
+
+@router.put("/search-lanes/{lane_id}")
+def update_lane(request: Request, lane_id: int, body: dict):
+    svc = _fetcher_svc(request)
+    result = svc.update_lane(lane_id, body)
+    if not result:
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=404, content={"error": "Lane not found"})
+    return result
+
+
+@router.delete("/search-lanes/{lane_id}")
+def delete_lane(request: Request, lane_id: int):
+    _fetcher_svc(request).delete_lane(lane_id)
+    return {"ok": True}
+
+
+# --- Target Companies ---
+
+@router.get("/target-companies")
+def list_target_companies(request: Request):
+    return _fetcher_svc(request).get_all_target_companies()
+
+
+@router.post("/target-companies")
+def create_target_company(request: Request, body: dict):
+    return _fetcher_svc(request).create_target_company(body)
+
+
+@router.put("/target-companies/{company_id}")
+def update_target_company(request: Request, company_id: int, body: dict):
+    svc = _fetcher_svc(request)
+    result = svc.update_target_company(company_id, body)
+    if not result:
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=404, content={"error": "Company not found"})
+    return result
+
+
+@router.delete("/target-companies/{company_id}")
+def delete_target_company(request: Request, company_id: int):
+    _fetcher_svc(request).delete_target_company(company_id)
+    return {"ok": True}
+
+
+# --- Fetch (manual trigger) ---
+
+@router.post("/scanner/fetch")
+def trigger_fetch(request: Request):
+    from jobhunt.core.dedup import DedupService
+    from jobhunt.core.gates import run_deterministic_gates
+
+    fetcher = _fetcher_svc(request)
+    raw_jobs = fetcher.fetch_all()
+
+    dedup = DedupService(request.app.state.db)
+    dedup.flag_maybe_applied(raw_jobs)
+    new_jobs = dedup.dedup_jobs(raw_jobs)
+
+    job_svc = _job_svc(request)
+    created = []
+    for job_data in new_jobs:
+        job = job_svc.create_job(job_data)
+        gate_result = run_deterministic_gates(job)
+        if gate_result:
+            request.app.state.db.execute(
+                "INSERT INTO scores (job_id, score, rationale, gated_by) VALUES (?, ?, ?, ?)",
+                (job["id"], gate_result["score"], gate_result["reason"], gate_result["gated_by"]),
+            )
+        created.append(job)
+
+    return {"fetched": len(raw_jobs), "new": len(created), "jobs": created}

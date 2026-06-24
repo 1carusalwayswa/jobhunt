@@ -1,9 +1,15 @@
 from __future__ import annotations
 
+import asyncio
+import json
+import logging
+
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from jobhunt.config import Config
 from jobhunt.db.engine import Database
+
+log = logging.getLogger(__name__)
 
 
 class SchedulerService:
@@ -42,7 +48,80 @@ class SchedulerService:
             )
 
     def _scan_tick(self) -> None:
-        pass
+        try:
+            self._run_scan_pipeline()
+        except Exception:
+            log.exception("auto-scan pipeline failed")
+
+    def _run_scan_pipeline(self) -> None:
+        from jobhunt.core.dedup import DedupService
+        from jobhunt.core.fetcher import FetcherService
+        from jobhunt.core.gates import run_deterministic_gates
+        from jobhunt.core.scanner import JobService
+
+        fetcher = FetcherService(self._db)
+        raw_jobs = fetcher.fetch_all()
+        if not raw_jobs:
+            return
+
+        dedup = DedupService(self._db)
+        dedup.flag_maybe_applied(raw_jobs)
+        new_jobs = dedup.dedup_jobs(raw_jobs)
+        if not new_jobs:
+            return
+
+        job_svc = JobService(self._db)
+        for job_data in new_jobs:
+            job = job_svc.create_job(job_data)
+            gate_result = run_deterministic_gates(job)
+            if gate_result:
+                self._db.execute(
+                    "INSERT INTO scores (job_id, score, rationale, gated_by) VALUES (?, ?, ?, ?)",
+                    (job["id"], gate_result["score"], gate_result["reason"], gate_result["gated_by"]),
+                )
+
+        auto_score = self._config.get("scanner.auto_score")
+        if auto_score:
+            self._run_llm_scoring(job_svc)
+
+    def _run_llm_scoring(self, job_svc) -> None:
+        from jobhunt.core.profile import Profile, ProfileService
+        from jobhunt.core.scorer import score_job
+        from jobhunt.core.scoring_rules import ScoringRulesService
+        from jobhunt.llm import get_provider
+
+        try:
+            llm = get_provider(self._config)
+        except Exception:
+            log.warning("LLM not configured, skipping auto-scoring")
+            return
+
+        profile_svc = ProfileService(self._db)
+        profile = profile_svc.get() or Profile()
+        rules_svc = ScoringRulesService(self._db)
+        cap_tier_rules = rules_svc.list_rules(rule_type="cap") + rules_svc.list_rules(rule_type="tier")
+
+        unscored = self._db.fetch_all(
+            "SELECT j.* FROM jobs j LEFT JOIN scores s ON s.job_id = j.id "
+            "WHERE s.id IS NULL AND j.status = 'new' ORDER BY j.id"
+        )
+
+        loop = asyncio.new_event_loop()
+        try:
+            for job in unscored:
+                try:
+                    result = loop.run_until_complete(
+                        score_job(job, profile, cap_tier_rules, llm)
+                    )
+                    self._db.execute(
+                        "INSERT INTO scores (job_id, score, rationale, matched_skills) VALUES (?, ?, ?, ?)",
+                        (job["id"], result["score"], result["rationale"],
+                         json.dumps(result["matched_skills"])),
+                    )
+                except Exception:
+                    log.exception("LLM scoring failed for job %s", job["id"])
+        finally:
+            loop.close()
 
     def set_enabled(self, enabled: bool) -> None:
         self._config.set("scanner.auto_scan", enabled)

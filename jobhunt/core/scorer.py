@@ -6,7 +6,7 @@ from jobhunt.core.profile import Profile
 from jobhunt.llm.base import LLMProvider, Message
 
 
-def build_scoring_prompt(job: dict, profile: Profile, rules: list[dict]) -> str:
+def build_scoring_prompt(job: dict, profile: Profile, rules: list[dict], calibrations: list[dict] | None = None) -> str:
     skills_text = ", ".join(
         f"{s.name} ({s.level})" for s in profile.skills
     ) if profile.skills else "No skills listed"
@@ -39,6 +39,15 @@ def build_scoring_prompt(job: dict, profile: Profile, rules: list[dict]) -> str:
     if not rules_text:
         rules_text = "\nNo special scoring rules."
 
+    calibration_text = ""
+    if calibrations:
+        calibration_text = "\n\n## Calibration Reference (past scoring corrections)\n"
+        for cal in calibrations[:5]:
+            calibration_text += (
+                f"- Job #{cal.get('job_id', '?')}: original score was corrected to {cal['user_score']}"
+                f"{' — ' + cal['feedback'] if cal.get('feedback') else ''}\n"
+            )
+
     return f"""Score how well this candidate matches this job posting.
 
 ## Candidate Profile
@@ -55,7 +64,7 @@ def build_scoring_prompt(job: dict, profile: Profile, rules: list[dict]) -> str:
 
 ## Scoring Rules
 Apply these rules when determining the score:{rules_text}
-
+{calibration_text}
 ## Instructions
 Return a JSON object with exactly these keys:
 - "score": integer 0-100 (how well the candidate matches)
@@ -67,9 +76,9 @@ Return ONLY the JSON object, no markdown fences or extra text."""
 
 async def score_job(
     job: dict, profile: Profile, rules: list[dict], llm: LLMProvider,
-    model: str | None = None,
+    model: str | None = None, calibrations: list[dict] | None = None,
 ) -> dict:
-    prompt = build_scoring_prompt(job, profile, rules)
+    prompt = build_scoring_prompt(job, profile, rules, calibrations)
     try:
         response = await llm.complete(
             [

@@ -13,7 +13,12 @@ CREATE TABLE IF NOT EXISTS jobs (
     source_url TEXT UNIQUE,
     jd_text TEXT,
     source TEXT NOT NULL,
+    occupation_group TEXT NOT NULL DEFAULT '',
+    must_have_languages TEXT NOT NULL DEFAULT '[]',
+    lane TEXT NOT NULL DEFAULT '',
+    maybe_applied INTEGER NOT NULL DEFAULT 0,
     fetched_at TEXT NOT NULL DEFAULT (datetime('now')),
+    last_seen TEXT,
     status TEXT NOT NULL DEFAULT 'new'
 );
 
@@ -67,5 +72,32 @@ CREATE TABLE IF NOT EXISTS calibrations (
     job_id INTEGER NOT NULL REFERENCES jobs(id),
     user_score INTEGER NOT NULL,
     feedback TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS search_config (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    occupation_field TEXT NOT NULL DEFAULT 'apaJ_2ja_LuF',
+    municipality_ids TEXT NOT NULL DEFAULT '[]',
+    fetch_limit INTEGER NOT NULL DEFAULT 100,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS search_lanes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    keywords TEXT NOT NULL DEFAULT '[]',
+    threshold INTEGER NOT NULL DEFAULT 65,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS target_companies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    careers_url TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    platform TEXT NOT NULL DEFAULT '',
+    enabled INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

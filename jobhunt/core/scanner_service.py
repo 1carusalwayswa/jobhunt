@@ -18,6 +18,11 @@ class ScannerService:
         self._rules_svc = ScoringRulesService(db)
         self._profile_svc = ProfileService(db)
 
+    def _get_calibrations(self) -> list[dict]:
+        return self._db.fetch_all(
+            "SELECT * FROM calibrations ORDER BY id DESC LIMIT 5"
+        )
+
     async def scan_manual(
         self, title: str, company: str, location: str,
         jd_text: str, llm: LLMProvider | None,
@@ -43,9 +48,10 @@ class ScannerService:
 
         profile = self._profile_svc.get() or Profile()
         cap_tier_rules = self._rules_svc.list_rules(rule_type="cap") + self._rules_svc.list_rules(rule_type="tier")
+        calibrations = self._get_calibrations()
 
         if llm:
-            score_result = await score_job(job, profile, cap_tier_rules, llm)
+            score_result = await score_job(job, profile, cap_tier_rules, llm, calibrations=calibrations)
         else:
             score_result = {"score": 0, "rationale": "No LLM configured", "matched_skills": []}
 
@@ -66,7 +72,8 @@ class ScannerService:
             return None
         profile = self._profile_svc.get() or Profile()
         cap_tier_rules = self._rules_svc.list_rules(rule_type="cap") + self._rules_svc.list_rules(rule_type="tier")
-        score_result = await score_job(job, profile, cap_tier_rules, llm)
+        calibrations = self._get_calibrations()
+        score_result = await score_job(job, profile, cap_tier_rules, llm, calibrations=calibrations)
         self._db.execute(
             "INSERT INTO scores (job_id, score, rationale, matched_skills) VALUES (?, ?, ?, ?)",
             (job_id, score_result["score"], score_result["rationale"],
