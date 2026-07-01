@@ -16,10 +16,12 @@ SWEDISH_MARKERS = [
 SWEDISH_THRESHOLD = 5
 
 
-def _is_swedish(text: str) -> bool:
+def _is_swedish(text: str, markers: list[str] | None = None, threshold: int | None = None) -> bool:
+    m = markers or SWEDISH_MARKERS
+    t = threshold if threshold is not None else SWEDISH_THRESHOLD
     lower = text.lower()
-    hits = sum(1 for marker in SWEDISH_MARKERS if marker in lower)
-    return hits >= SWEDISH_THRESHOLD
+    hits = sum(lower.count(marker) for marker in m)
+    return hits >= t
 
 
 # --- Swedish language hard-requirement gate (phrase-based, from lang_gate.py) ---
@@ -219,12 +221,75 @@ def classify_occupation_group(occupation_group: str, blacklist: list[str] | None
     return False, ""
 
 
+# --- Profile gap gate ---
+
+DEFAULT_PROFILE_GAP_GROUPS = [
+    {
+        "name": "control_systems",
+        "gate_key": "control_stack_gate",
+        "cap": 50,
+        "patterns": [r"\bmatlab\b", r"\bsimulink\b", r"targetlink", r"\bcanoe\b", r"\bcapl\b", r"\bdspace\b", r"\bhil\b", r"\bsil\b"],
+    },
+    {
+        "name": "jvm_stack",
+        "gate_key": "jvm_gate",
+        "cap": 55,
+        "patterns": [r"\bjava\b", r"spring\s*boot", r"\bkotlin\b", r"\bjvm\b"],
+    },
+    {
+        "name": "dotnet_stack",
+        "gate_key": "dotnet_gate",
+        "cap": 55,
+        "patterns": [r"\.net\b", r"\bc#", r"\bcsharp\b", r"\bazure\s+devops\b"],
+    },
+    {
+        "name": "sap_erp",
+        "gate_key": "sap_gate",
+        "cap": 50,
+        "patterns": [r"\bsap\b", r"\babap\b", r"\bfiori\b", r"\bs/4hana\b"],
+    },
+]
+
+
+def classify_profile_gap(jd_text: str, gap_groups: list[dict] | None = None) -> tuple[bool, str, int]:
+    """Check JD against profile gap groups.
+
+    Returns (triggered, gate_key, cap).
+    """
+    groups = gap_groups or DEFAULT_PROFILE_GAP_GROUPS
+    low = (jd_text or "").lower()
+    groups_hit = []
+    for group in groups:
+        compiled = [re.compile(p, re.IGNORECASE) for p in group["patterns"]]
+        hits = [p for p in compiled if p.search(low)]
+        if hits:
+            groups_hit.append((group, hits))
+    if not groups_hit:
+        return False, "", 0
+    if len(groups_hit) >= 2:
+        return True, groups_hit[0][0]["gate_key"], groups_hit[0][0]["cap"]
+    group, hits = groups_hit[0]
+    if len(hits) >= 2:
+        return True, group["gate_key"], group["cap"]
+    return False, "", 0
+
+
 # --- Generic condition evaluator (existing interface) ---
 
 def _eval_condition(job: dict, field: str, op: str, value: str) -> bool:
     text = str(job.get(field, ""))
     if op == "is_swedish":
-        return _is_swedish(text)
+        config_data = {}
+        if value:
+            try:
+                config_data = json.loads(value) if isinstance(value, str) else value
+            except (json.JSONDecodeError, TypeError):
+                pass
+        return _is_swedish(
+            text,
+            markers=config_data.get("markers"),
+            threshold=config_data.get("threshold"),
+        )
     if op == "swedish_hard_required":
         hit, _ = is_swedish_hard_required(text)
         return hit
@@ -238,6 +303,9 @@ def _eval_condition(job: dict, field: str, op: str, value: str) -> bool:
         return hit
     if op == "occupation_gate":
         hit, _ = classify_occupation_group(job.get("occupation_group", ""))
+        return hit
+    if op == "profile_gap_gate":
+        hit, _, _ = classify_profile_gap(job.get("jd_text", ""))
         return hit
     if op == "contains":
         return value.lower() in text.lower()
@@ -305,6 +373,11 @@ def run_deterministic_gates(job: dict) -> dict | None:
     if hit:
         return {"gated_by": "occupation_gate", "score": 18,
                 "reason": f"Occupation group gate: \"{matched}\" is in exclusion list"}
+
+    hit, gate_key, cap = classify_profile_gap(jd)
+    if hit:
+        return {"gated_by": gate_key, "score": cap,
+                "reason": f"Profile gap gate: tool stack mismatch ({gate_key})"}
 
     if _is_swedish(jd):
         return {"gated_by": "lang_gate", "score": 8,

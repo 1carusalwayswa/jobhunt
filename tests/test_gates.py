@@ -200,3 +200,10 @@ def test_deterministic_gates_must_have_languages():
     result = run_deterministic_gates(job)
     assert result is not None
     assert result["gated_by"] == "swedish_hard_requirement"
+
+
+def test_is_swedish_with_custom_markers():
+    from jobhunt.core.gates import _is_swedish
+    custom_markers = ["hej", "tack"]
+    assert _is_swedish("hej tack hej tack hej", markers=custom_markers, threshold=3) is True
+    assert _is_swedish("hello world", markers=custom_markers, threshold=3) is False
