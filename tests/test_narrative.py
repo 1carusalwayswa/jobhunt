@@ -145,3 +145,94 @@ def test_guided_chat_applies_profile_updates(client):
     profile = resp.json()
     assert profile["basics"].get("role_summary") == "backend engineer"
     assert profile["narrative"]["interview_phase"] == "macro"
+
+
+def test_guided_chat_parses_fenced_json(client):
+    """Real LLMs wrap JSON in ```json fences; the endpoint must still parse and apply updates."""
+    client.put("/api/profile", json={
+        "basics": {"name": "Test User"},
+        "experiences": [],
+        "education": [],
+        "skills": [],
+    })
+
+    inner = json.dumps({
+        "reply": "How long have you used Go?",
+        "profile_updates": {
+            "basics": {"role_summary": "backend engineer"},
+            "narrative": {"interview_phase": "macro"},
+        },
+    })
+    mock_response = f"```json\n{inner}\n```"
+
+    with patch("jobhunt.api.profile.get_provider") as mock_get:
+        mock_llm = AsyncMock()
+        mock_llm.complete.return_value = mock_response
+        mock_get.return_value = mock_llm
+
+        resp = client.post("/api/profile/chat", json={
+            "messages": [
+                {"role": "user", "content": "I'm a backend engineer"}
+            ],
+        })
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["reply"] == "How long have you used Go?"
+    assert data["profile_updates"] is not None
+
+    profile = client.get("/api/profile").json()
+    assert profile["narrative"]["interview_phase"] == "macro"
+
+
+def test_guided_chat_empty_messages_starts_interview(client):
+    """First open sends an empty messages list; the endpoint must send the LLM a
+    non-empty user message so the interview kicks off instead of erroring."""
+    mock_response = json.dumps({
+        "reply": "What do you do for work?",
+        "profile_updates": None,
+    })
+
+    with patch("jobhunt.api.profile.get_provider") as mock_get:
+        mock_llm = AsyncMock()
+        mock_llm.complete.return_value = mock_response
+        mock_get.return_value = mock_llm
+
+        resp = client.post("/api/profile/chat", json={"messages": []})
+
+    assert resp.status_code == 200
+    assert resp.json()["reply"] == "What do you do for work?"
+
+    sent_messages = mock_llm.complete.call_args.args[0]
+    assert any(m.role == "user" and m.content.strip() for m in sent_messages)
+
+
+def test_guided_chat_rejects_invalid_interview_phase(client):
+    """LLM sometimes invents phase names; only spec-defined phases may be stored."""
+    client.put("/api/profile", json={
+        "basics": {"name": "Test User"},
+        "experiences": [],
+        "education": [],
+        "skills": [],
+    })
+
+    mock_response = json.dumps({
+        "reply": "Let's begin.",
+        "profile_updates": {
+            "narrative": {"interview_phase": "guided_interview", "career_story": "A story"},
+        },
+    })
+
+    with patch("jobhunt.api.profile.get_provider") as mock_get:
+        mock_llm = AsyncMock()
+        mock_llm.complete.return_value = mock_response
+        mock_get.return_value = mock_llm
+
+        resp = client.post("/api/profile/chat", json={
+            "messages": [{"role": "user", "content": "hi"}],
+        })
+
+    assert resp.status_code == 200
+    profile = client.get("/api/profile").json()
+    assert profile["narrative"]["interview_phase"] == "not_started"
+    assert profile["narrative"]["career_story"] == "A story"

@@ -2,11 +2,16 @@ import json
 
 from fastapi import APIRouter, Request, UploadFile, File
 
+from jobhunt.core.apply import _clean_json
 from jobhunt.core.profile import Profile, ProfileService
 from jobhunt.llm import get_provider
 from jobhunt.llm.base import Message
 
 router = APIRouter(tags=["profile"])
+
+VALID_INTERVIEW_PHASES = {
+    "not_started", "macro", "deep_dive", "cross_validation", "direction", "complete",
+}
 
 
 def _get_service(request: Request) -> ProfileService:
@@ -76,6 +81,8 @@ async def profile_chat(request: Request, body: dict):
     user_messages = body.get("messages", [])
     if not user_messages and body.get("message"):
         user_messages = [{"role": "user", "content": body["message"]}]
+    if not user_messages:
+        user_messages = [{"role": "user", "content": "Please begin the interview with your first question."}]
 
     system_prompt = _build_interview_system_prompt(profile_context, interview_phase)
 
@@ -86,7 +93,7 @@ async def profile_chat(request: Request, body: dict):
     response = await llm.complete(messages)
 
     try:
-        parsed = json.loads(response)
+        parsed = json.loads(_clean_json(response))
         reply = parsed.get("reply", response)
         profile_updates = parsed.get("profile_updates")
     except (json.JSONDecodeError, AttributeError):
@@ -131,7 +138,7 @@ RESPOND WITH VALID JSON:
     "experiences": [],
     "skills": [],
     "narrative": {{
-      "interview_phase": "current_or_next_phase",
+      "interview_phase": "one of: not_started | macro | deep_dive | cross_validation | direction | complete",
       "career_story": "",
       "validated_claims": [],
       "skill_depths": {{}},
@@ -163,6 +170,8 @@ def _apply_profile_updates(svc: "ProfileService", profile: "Profile", updates: d
         from jobhunt.core.profile import Narrative
         narrative_data = profile.narrative.model_dump()
         for k, v in updates["narrative"].items():
+            if k == "interview_phase" and v not in VALID_INTERVIEW_PHASES:
+                continue
             if v is not None and v != "" and v != [] and v != {}:
                 narrative_data[k] = v
         profile.narrative = Narrative(**narrative_data)
