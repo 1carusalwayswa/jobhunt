@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from jobhunt.db.engine import Database
 
 
@@ -58,4 +60,116 @@ class ApplicationService:
         return self._db.fetch_all(
             "SELECT * FROM documents WHERE application_id = ? ORDER BY doc_type, version DESC",
             (app_id,),
+        )
+
+    # --- Strategy Preview ---
+
+    def save_strategy(self, app_id: int, strategy: dict) -> None:
+        self._db.execute(
+            "UPDATE applications SET strategy = ? WHERE id = ?",
+            (json.dumps(strategy), app_id),
+        )
+
+    def get_strategy(self, app_id: int) -> dict | None:
+        row = self._db.fetch_one("SELECT strategy FROM applications WHERE id = ?", (app_id,))
+        if row and row["strategy"]:
+            return json.loads(row["strategy"])
+        return None
+
+    async def generate_strategy(self, app_id: int, profile, job: dict, llm) -> dict:
+        from jobhunt.llm.base import Message
+
+        profile_ctx = json.dumps(profile.model_dump(), ensure_ascii=False, default=str)
+        job_ctx = json.dumps({k: job.get(k, "") for k in ("title", "company", "location", "jd_text")}, ensure_ascii=False)
+
+        prompt = f"""Analyze this candidate profile against the target job and produce a generation strategy.
+
+## Candidate Profile
+{profile_ctx}
+
+## Target Job
+{job_ctx}
+
+Respond with VALID JSON only:
+{{
+  "resume_strategy": {{
+    "skills_to_emphasize": ["skill1", "skill2"],
+    "experiences_to_highlight": [{{"index": 0, "reason": "why this experience matters"}}],
+    "positioning": "one-line positioning statement",
+    "gaps_to_address": ["gap1"]
+  }},
+  "cover_letter_strategy": {{
+    "opening_hook": "connection between candidate and company",
+    "selling_points": ["point1", "point2"],
+    "company_connection": "why this company specifically"
+  }}
+}}"""
+
+        response = await llm.complete([
+            Message(role="system", content="You are a career strategy analyst. Output only valid JSON."),
+            Message(role="user", content=prompt),
+        ])
+
+        strategy = json.loads(response)
+        return strategy
+
+    # --- HR Gate Review ---
+
+    async def run_hr_review(self, doc_id: int, profile, lessons: list[str], llm) -> dict:
+        from jobhunt.llm.base import Message
+
+        doc = self.get_document(doc_id)
+        if not doc:
+            raise ValueError(f"Document {doc_id} not found")
+
+        profile_ctx = json.dumps(profile.model_dump(), ensure_ascii=False, default=str)
+        lessons_text = "\n".join(f"- {r}" for r in lessons) if lessons else "None"
+
+        prompt = f"""Review this generated {doc["doc_type"]} document against the candidate profile and generation rules.
+
+## Candidate Profile
+{profile_ctx}
+
+## Generation Rules
+{lessons_text}
+
+## Document (LaTeX source)
+{doc["latex_source"]}
+
+Check for:
+1. skill_verification: Are all listed skills actually in the candidate profile? Flag any inferred/added skills.
+2. anti_ai_writing: Does the text use banned phrases (leveraged, spearheaded, synergy, passionate, dynamic, results-driven, em dashes)?
+3. tone: Is the tone plain and factual (lagom), not hyperbolic?
+4. ats_compliance: Is the document ATS-friendly (standard sections, no tables/columns)?
+5. page_limit: Will this likely fit on one page?
+6. template_adherence: Does it follow the required LaTeX structure?
+
+Respond with VALID JSON only:
+{{
+  "verdict": "green|yellow|red",
+  "issues": [
+    {{
+      "severity": "red|yellow",
+      "category": "category_name",
+      "description": "what's wrong",
+      "suggestion": "how to fix it"
+    }}
+  ]
+}}
+
+verdict = "green" if no issues, "yellow" if only yellow issues, "red" if any red issues."""
+
+        response = await llm.complete([
+            Message(role="system", content="You are an HR document reviewer. Output only valid JSON."),
+            Message(role="user", content=prompt),
+        ])
+
+        review = json.loads(response)
+        self.save_hr_review(doc_id, review)
+        return review
+
+    def save_hr_review(self, doc_id: int, review: dict) -> None:
+        self._db.execute(
+            "UPDATE documents SET hr_review = ? WHERE id = ?",
+            (json.dumps(review), doc_id),
         )
