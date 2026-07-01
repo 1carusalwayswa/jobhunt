@@ -28,6 +28,9 @@ def create_app(data_dir: Path = DEFAULT_DATA_DIR) -> FastAPI:
     db = Database(config.db_path)
     db.init_schema()
 
+    from jobhunt.core.lessons import LessonsService
+    LessonsService(db).seed_builtins()
+
     app = FastAPI(title="JobHunt", docs_url="/api/docs", lifespan=lifespan)
     app.state.db = db
     app.state.config = config
@@ -48,7 +51,21 @@ def create_app(data_dir: Path = DEFAULT_DATA_DIR) -> FastAPI:
     from jobhunt.api.apply import router as apply_router
     app.include_router(apply_router, prefix="/api")
 
+    from jobhunt.api.lessons import router as lessons_router
+    app.include_router(lessons_router, prefix="/api")
+
     if STATIC_DIR.is_dir():
-        app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
+        index_html = STATIC_DIR / "index.html"
+
+        app.mount("/assets", StaticFiles(directory=STATIC_DIR / "assets"), name="static-assets")
+
+        @app.get("/{full_path:path}")
+        async def spa_fallback(full_path: str):
+            file_path = STATIC_DIR / full_path
+            if full_path and file_path.is_file():
+                from starlette.responses import FileResponse
+                return FileResponse(file_path)
+            from starlette.responses import FileResponse
+            return FileResponse(index_html)
 
     return app
