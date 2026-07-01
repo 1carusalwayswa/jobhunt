@@ -278,3 +278,9 @@ def test_parse_garbage_is_reply_only():
     reply, updates = _parse_interview_response("just some plain text")
     assert reply == "just some plain text"
     assert updates is None
+
+
+def test_parse_truncated_delimiter_stripped():
+    reply, updates = _parse_interview_response("Hello there!\n<<<PROFILE_UPDA")
+    assert reply == "Hello there!"
+    assert updates is None

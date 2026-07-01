@@ -103,6 +103,49 @@ def test_chat_stream_error_event(client):
     assert any(ev == "error" for ev, _ in events)
 
 
+def test_chat_stream_truncated_delimiter_never_leaks(client):
+    """Stream ends naturally mid-delimiter (e.g. max_tokens cutoff): the partial
+    delimiter must not appear in any delta nor in done.reply."""
+    _seed_profile(client)
+    chunks = ["Hello th", "ere!\n<<<PROFILE_UPDA"]  # truncated delimiter at end
+
+    with patch("jobhunt.api.profile.get_provider") as mock_get:
+        mock_get.return_value = FakeStreamLLM(chunks)
+        resp = client.post("/api/profile/chat", json={
+            "messages": [{"role": "user", "content": "hi"}], "stream": True,
+        })
+
+    events = _parse_sse(resp.text)
+    deltas = "".join(d["text"] for ev, d in events if ev == "delta")
+    assert "<<<" not in deltas
+    assert deltas.strip() == "Hello there!"
+    done = [d for ev, d in events if ev == "done"][0]
+    assert "<<<" not in done["reply"]
+    assert done["reply"].strip() == "Hello there!"
+
+
+def test_chat_stream_error_after_flushed_deltas(client):
+    """An exception after real deltas were flushed still emits a well-formed error event."""
+    _seed_profile(client)
+    long_chunk = "x" * 60  # longer than the tail guard, forces a flush
+
+    class BoomAfterFlushLLM(FakeStreamLLM):
+        async def stream(self, messages, model=None):
+            yield long_chunk
+            raise RuntimeError("boom late")
+
+    with patch("jobhunt.api.profile.get_provider") as mock_get:
+        mock_get.return_value = BoomAfterFlushLLM([])
+        resp = client.post("/api/profile/chat", json={
+            "messages": [{"role": "user", "content": "hi"}], "stream": True,
+        })
+
+    events = _parse_sse(resp.text)
+    deltas = "".join(d["text"] for ev, d in events if ev == "delta")
+    assert deltas.startswith("x" * 40)
+    assert [d for ev, d in events if ev == "error"][0]["error"] == "boom late"
+
+
 def test_chat_non_stream_unchanged(client):
     _seed_profile(client)
     with patch("jobhunt.api.profile.get_provider") as mock_get:

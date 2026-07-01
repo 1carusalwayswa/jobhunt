@@ -36,6 +36,9 @@ def _parse_interview_response(text: str) -> tuple[str, dict | None]:
             except json.JSONDecodeError:
                 pass
         return reply, None
+    stripped = _strip_partial_delimiter(text)
+    if stripped != text:
+        text = stripped.rstrip()
     try:
         parsed = json.loads(_clean_json(text))
         if isinstance(parsed, dict) and "reply" in parsed:
@@ -43,6 +46,15 @@ def _parse_interview_response(text: str) -> tuple[str, dict | None]:
     except json.JSONDecodeError:
         pass
     return text, None
+
+
+def _strip_partial_delimiter(text: str) -> str:
+    """Drop a truncated PROFILE_UPDATES_DELIMITER prefix from the end of text."""
+    max_len = min(len(text), len(PROFILE_UPDATES_DELIMITER) - 1)
+    for i in range(max_len, 0, -1):
+        if text.endswith(PROFILE_UPDATES_DELIMITER[:i]):
+            return text[:-i]
+    return text
 
 
 def _get_service(request: Request) -> ProfileService:
@@ -157,7 +169,9 @@ async def _stream_chat(llm, messages, svc, profile):
                 yield sse_event("delta", {"text": buffer[:-tail_guard]})
                 buffer = buffer[-tail_guard:]
         if not delimiter_hit and buffer:
-            yield sse_event("delta", {"text": buffer})
+            residual = _strip_partial_delimiter(buffer)
+            if residual:
+                yield sse_event("delta", {"text": residual})
         reply, profile_updates = _parse_interview_response("".join(full))
         if profile_updates and profile:
             _apply_profile_updates(svc, profile, profile_updates)
