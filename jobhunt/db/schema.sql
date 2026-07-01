@@ -101,3 +101,12 @@ CREATE TABLE IF NOT EXISTS target_companies (
     enabled INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS lessons (
+    id INTEGER PRIMARY KEY,
+    scope TEXT NOT NULL DEFAULT 'apply',
+    rule TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'user',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);

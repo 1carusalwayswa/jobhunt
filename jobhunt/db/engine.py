@@ -16,6 +16,28 @@ class Database:
     def init_schema(self):
         schema = SCHEMA_PATH.read_text()
         self._conn.executescript(schema)
+        self._migrate()
+
+    def _migrate(self):
+        migrations = [
+            ("jobs", "occupation_group", "TEXT NOT NULL DEFAULT ''"),
+            ("jobs", "must_have_languages", "TEXT NOT NULL DEFAULT '[]'"),
+            ("jobs", "lane", "TEXT NOT NULL DEFAULT ''"),
+            ("jobs", "maybe_applied", "INTEGER NOT NULL DEFAULT 0"),
+            ("jobs", "last_seen", "TEXT"),
+            ("applications", "strategy", "TEXT"),
+            ("documents", "hr_review", "TEXT"),
+        ]
+        tables_seen = {}
+        for table, col, typedef in migrations:
+            if table not in tables_seen:
+                tables_seen[table] = {
+                    row["name"]
+                    for row in self._conn.execute(f"PRAGMA table_info({table})").fetchall()
+                }
+            if col not in tables_seen[table]:
+                self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typedef}")
+        self._conn.commit()
 
     def execute(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
         cur = self._conn.execute(sql, params)
