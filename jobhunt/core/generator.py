@@ -166,9 +166,10 @@ async def generate_cover_letter(
 async def stream_resume(
     profile: Profile, job: dict, llm: LLMProvider,
     lessons: list[str] | None = None, model: str | None = None,
+    strategy: dict | None = None,
 ) -> AsyncIterator[str]:
-    prompt = _resume_prompt(profile, job, lessons or [])
-    async for chunk in await llm.stream(
+    prompt = _resume_prompt(profile, job, lessons or [], strategy=strategy)
+    async for chunk in llm.stream(
         [Message(role="system", content=SYSTEM_RESUME), Message(role="user", content=prompt)],
         model=model,
     ):
@@ -178,9 +179,10 @@ async def stream_resume(
 async def stream_cover_letter(
     profile: Profile, job: dict, llm: LLMProvider,
     lessons: list[str] | None = None, model: str | None = None,
+    strategy: dict | None = None,
 ) -> AsyncIterator[str]:
-    prompt = _cover_letter_prompt(profile, job, lessons or [])
-    async for chunk in await llm.stream(
+    prompt = _cover_letter_prompt(profile, job, lessons or [], strategy=strategy)
+    async for chunk in llm.stream(
         [Message(role="system", content=SYSTEM_COVER), Message(role="user", content=prompt)],
         model=model,
     ):
