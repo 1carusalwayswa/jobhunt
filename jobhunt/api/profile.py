@@ -1,7 +1,9 @@
 import json
 
 from fastapi import APIRouter, Request, UploadFile, File
+from fastapi.responses import StreamingResponse
 
+from jobhunt.api.sse import sse_event
 from jobhunt.core.apply import _clean_json
 from jobhunt.core.profile import Profile, ProfileService
 from jobhunt.llm import get_provider
@@ -119,6 +121,12 @@ async def profile_chat(request: Request, body: dict):
     for m in user_messages:
         messages.append(Message(role=m.get("role", "user"), content=m.get("content", "")))
 
+    if body.get("stream"):
+        return StreamingResponse(
+            _stream_chat(llm, messages, svc, profile),
+            media_type="text/event-stream",
+        )
+
     response = await llm.complete(messages)
     reply, profile_updates = _parse_interview_response(response)
 
@@ -126,6 +134,36 @@ async def profile_chat(request: Request, body: dict):
         _apply_profile_updates(svc, profile, profile_updates)
 
     return {"reply": reply, "profile_updates": profile_updates}
+
+
+async def _stream_chat(llm, messages, svc, profile):
+    tail_guard = len(PROFILE_UPDATES_DELIMITER) - 1
+    buffer = ""
+    full: list[str] = []
+    delimiter_hit = False
+    try:
+        async for chunk in llm.stream(messages):
+            full.append(chunk)
+            if delimiter_hit:
+                continue
+            buffer += chunk
+            idx = buffer.find(PROFILE_UPDATES_DELIMITER)
+            if idx != -1:
+                if buffer[:idx]:
+                    yield sse_event("delta", {"text": buffer[:idx]})
+                delimiter_hit = True
+                buffer = ""
+            elif len(buffer) > tail_guard:
+                yield sse_event("delta", {"text": buffer[:-tail_guard]})
+                buffer = buffer[-tail_guard:]
+        if not delimiter_hit and buffer:
+            yield sse_event("delta", {"text": buffer})
+        reply, profile_updates = _parse_interview_response("".join(full))
+        if profile_updates and profile:
+            _apply_profile_updates(svc, profile, profile_updates)
+        yield sse_event("done", {"reply": reply, "profile_updates": profile_updates})
+    except Exception as exc:
+        yield sse_event("error", {"error": str(exc)})
 
 
 def _build_interview_system_prompt(profile_json: str, phase: str) -> str:
