@@ -23,11 +23,15 @@ class ApplicationService:
     def list_applications(self, job_id: int | None = None) -> list[dict]:
         if job_id:
             return self._db.fetch_all(
-                "SELECT * FROM applications WHERE job_id = ? ORDER BY created_at DESC",
+                "SELECT a.*, j.title as job_title, j.company as job_company "
+                "FROM applications a LEFT JOIN jobs j ON a.job_id = j.id "
+                "WHERE a.job_id = ? ORDER BY a.created_at DESC",
                 (job_id,),
             )
         return self._db.fetch_all(
-            "SELECT * FROM applications ORDER BY created_at DESC"
+            "SELECT a.*, j.title as job_title, j.company as job_company "
+            "FROM applications a LEFT JOIN jobs j ON a.job_id = j.id "
+            "ORDER BY a.created_at DESC"
         )
 
     def update_status(self, app_id: int, status: str) -> None:

@@ -35,6 +35,16 @@ export default function JobDetail({ jobId, onClose }: { jobId: number; onClose: 
     },
   });
 
+  const apply = useMutation({
+    mutationFn: () => apiPost(`/apply/applications`, { job_id: jobId }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["job", jobId] });
+      qc.invalidateQueries({ queryKey: ["jobs"] });
+      qc.invalidateQueries({ queryKey: ["applications"] });
+      window.location.hash = "#apply";
+    },
+  });
+
   if (isLoading || !job) return (
     <div className="w-96 border-l border-cy-border pl-6">
       <p className="text-ink-100 font-mono text-sm">Loading...</p>
@@ -105,6 +115,16 @@ export default function JobDetail({ jobId, onClose }: { jobId: number; onClose: 
         <div className="text-sm text-ink-100 whitespace-pre-wrap max-h-96 overflow-y-auto font-mono text-xs leading-relaxed">
           {job.jd_text}
         </div>
+      </div>
+
+      <div className="mt-4 pt-4 border-t border-cy-border">
+        <button
+          onClick={() => apply.mutate()}
+          disabled={apply.isPending || job.status === "applied"}
+          className="btn-primary w-full"
+        >
+          {apply.isPending ? "Creating..." : job.status === "applied" ? "Already Applied" : "Start Application"}
+        </button>
       </div>
     </div>
   );
