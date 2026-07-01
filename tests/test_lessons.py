@@ -1,5 +1,11 @@
 import pytest
 from jobhunt.db.engine import Database
+from jobhunt.core.lessons import LessonsService, BUILTIN_LESSONS
+
+
+@pytest.fixture
+def lessons_svc(db):
+    return LessonsService(db)
 
 
 def test_lessons_table_exists(db):
@@ -26,3 +32,64 @@ def test_documents_hr_review_column(db):
     cols = db.fetch_all("PRAGMA table_info(documents)")
     col_names = {c["name"] for c in cols}
     assert "hr_review" in col_names
+
+
+def test_seed_builtins(lessons_svc):
+    lessons_svc.seed_builtins()
+    lessons = lessons_svc.list_lessons()
+    assert len(lessons) == len(BUILTIN_LESSONS)
+    assert all(l["source"] == "builtin" for l in lessons)
+
+
+def test_seed_builtins_idempotent(lessons_svc):
+    lessons_svc.seed_builtins()
+    lessons_svc.seed_builtins()
+    lessons = lessons_svc.list_lessons()
+    assert len(lessons) == len(BUILTIN_LESSONS)
+
+
+def test_create_lesson(lessons_svc):
+    lesson = lessons_svc.create_lesson("resume", "Always use Oxford comma")
+    assert lesson["id"] is not None
+    assert lesson["scope"] == "resume"
+    assert lesson["rule"] == "Always use Oxford comma"
+    assert lesson["source"] == "user"
+    assert lesson["enabled"] == 1
+
+
+def test_list_lessons_by_scope(lessons_svc):
+    lessons_svc.seed_builtins()
+    apply_lessons = lessons_svc.list_lessons(scope="apply")
+    resume_lessons = lessons_svc.list_lessons(scope="resume")
+    assert all(l["scope"] == "apply" for l in apply_lessons)
+    assert all(l["scope"] == "resume" for l in resume_lessons)
+    assert len(apply_lessons) + len(resume_lessons) <= len(BUILTIN_LESSONS)
+
+
+def test_toggle_lesson(lessons_svc):
+    lesson = lessons_svc.create_lesson("apply", "test rule")
+    lessons_svc.toggle_lesson(lesson["id"], False)
+    updated = lessons_svc.get_lesson(lesson["id"])
+    assert updated["enabled"] == 0
+
+
+def test_delete_lesson(lessons_svc):
+    lesson = lessons_svc.create_lesson("apply", "temp rule")
+    lessons_svc.delete_lesson(lesson["id"])
+    assert lessons_svc.get_lesson(lesson["id"]) is None
+
+
+def test_get_enabled_rules(lessons_svc):
+    lessons_svc.seed_builtins()
+    rules = lessons_svc.get_enabled_rules()
+    assert len(rules) > 0
+    assert all(isinstance(r, str) for r in rules)
+
+
+def test_get_enabled_rules_by_scope(lessons_svc):
+    lessons_svc.seed_builtins()
+    rules = lessons_svc.get_enabled_rules(scope="resume")
+    assert len(rules) >= 1
+    lessons_svc.create_lesson("resume", "custom resume rule")
+    rules_after = lessons_svc.get_enabled_rules(scope="resume")
+    assert len(rules_after) == len(rules) + 1
