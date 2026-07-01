@@ -13,6 +13,35 @@ VALID_INTERVIEW_PHASES = {
     "not_started", "macro", "deep_dive", "cross_validation", "direction", "complete",
 }
 
+PROFILE_UPDATES_DELIMITER = "<<<PROFILE_UPDATES>>>"
+
+
+def _parse_interview_response(text: str) -> tuple[str, dict | None]:
+    """Split an interview LLM response into (reply, profile_updates).
+
+    Primary format: reply text, a delimiter line, then a JSON object (or NONE).
+    Fallback: the legacy single-JSON-object format, fence-tolerant.
+    """
+    if PROFILE_UPDATES_DELIMITER in text:
+        head, tail = text.split(PROFILE_UPDATES_DELIMITER, 1)
+        reply = head.strip()
+        tail = _clean_json(tail.strip())
+        if tail and tail.upper() != "NONE":
+            try:
+                updates = json.loads(tail)
+                if isinstance(updates, dict):
+                    return reply, updates
+            except json.JSONDecodeError:
+                pass
+        return reply, None
+    try:
+        parsed = json.loads(_clean_json(text))
+        if isinstance(parsed, dict) and "reply" in parsed:
+            return parsed.get("reply", ""), parsed.get("profile_updates")
+    except json.JSONDecodeError:
+        pass
+    return text, None
+
 
 def _get_service(request: Request) -> ProfileService:
     return ProfileService(request.app.state.db)
@@ -91,14 +120,7 @@ async def profile_chat(request: Request, body: dict):
         messages.append(Message(role=m.get("role", "user"), content=m.get("content", "")))
 
     response = await llm.complete(messages)
-
-    try:
-        parsed = json.loads(_clean_json(response))
-        reply = parsed.get("reply", response)
-        profile_updates = parsed.get("profile_updates")
-    except (json.JSONDecodeError, AttributeError):
-        reply = response
-        profile_updates = None
+    reply, profile_updates = _parse_interview_response(response)
 
     if profile_updates and profile:
         _apply_profile_updates(svc, profile, profile_updates)
@@ -130,24 +152,21 @@ RULES:
 3. If a skill claim seems inflated, probe with a technical follow-up question.
 4. After each exchange, extract any new structured data into profile_updates.
 
-RESPOND WITH VALID JSON:
-{{
-  "reply": "Your next question or response to the user",
-  "profile_updates": {{
-    "basics": {{}},
-    "experiences": [],
-    "skills": [],
-    "narrative": {{
-      "interview_phase": "one of: not_started | macro | deep_dive | cross_validation | direction | complete",
-      "career_story": "",
-      "validated_claims": [],
-      "skill_depths": {{}},
-      "career_direction": ""
-    }}
-  }}
-}}
+RESPONSE FORMAT — follow exactly:
+1. Write your reply to the user as plain text. This text is streamed to them live.
+2. Then a line containing exactly: {PROFILE_UPDATES_DELIMITER}
+3. Then a single JSON object with any new or changed profile data, or the word NONE if nothing changed.
 
-Only include fields in profile_updates that have new or changed values. Set interview_phase to the next phase when transition criteria are met. Omit profile_updates entirely if nothing changed."""
+Example:
+How many people were on the team you led, and for how long?
+{PROFILE_UPDATES_DELIMITER}
+{{"basics": {{}}, "experiences": [], "skills": [], "narrative": {{"interview_phase": "macro"}}}}
+
+The JSON object may contain: basics (object), experiences (array), skills (array),
+narrative (object with career_story, validated_claims, skill_depths, career_direction, interview_phase).
+interview_phase must be one of: not_started | macro | deep_dive | cross_validation | direction | complete.
+Set interview_phase to the next phase when transition criteria are met.
+Only include fields that have new or changed values."""
 
 
 def _apply_profile_updates(svc: "ProfileService", profile: "Profile", updates: dict):
