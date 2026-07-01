@@ -14,6 +14,7 @@ import argparse
 import itertools
 import json
 import subprocess
+import threading
 import uuid
 
 import uvicorn
@@ -94,47 +95,68 @@ def stream_events(prompt: str, system: str | None, model: str):
     if system:
         cmd.extend(["--system-prompt", system])
     cmd.append(prompt)
+
+    proc = None
     try:
         proc = subprocess.Popen(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
         )
-        first_line = proc.stdout.readline()
+        watchdog = threading.Timer(30, lambda: proc.kill() if proc.poll() is None else None)
+        watchdog.start()
+        try:
+            first_line = proc.stdout.readline()
+        finally:
+            watchdog.cancel()
         json.loads(first_line)
     except (OSError, ValueError):
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.kill()
+            except Exception:
+                pass
         try:
-            proc.kill()
-        except Exception:
-            pass
-        yield from _fake_stream_events(run_claude_cli(prompt, system), model)
+            text = run_claude_cli(prompt, system)
+        except Exception as exc:
+            yield _sse("error", {"type": "error", "error": {"type": "api_error", "message": str(exc)}})
+            return
+        yield from _fake_stream_events(text, model)
         return
 
-    msg_id = f"msg_{uuid.uuid4().hex[:12]}"
-    yield from _open_events(msg_id, model)
-    total = 0
-    saw_delta = False
-    result_text = None
-    for line in itertools.chain([first_line], proc.stdout):
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            parsed = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        delta = _extract_delta(parsed)
-        if delta:
-            saw_delta = True
-            total += len(delta.split())
-            yield _delta_event(delta)
-            continue
-        result = _extract_result(parsed)
-        if result is not None:
-            result_text = result
-    proc.wait(timeout=180)
-    if not saw_delta and result_text:
-        total = len(result_text.split())
-        yield _delta_event(result_text)
-    yield from _close_events(total)
+    try:
+        msg_id = f"msg_{uuid.uuid4().hex[:12]}"
+        yield from _open_events(msg_id, model)
+        total = 0
+        saw_delta = False
+        result_text = None
+        for line in itertools.chain([first_line], proc.stdout):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                parsed = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            delta = _extract_delta(parsed)
+            if delta:
+                saw_delta = True
+                total += len(delta.split())
+                yield _delta_event(delta)
+                continue
+            result = _extract_result(parsed)
+            if result is not None:
+                result_text = result
+        proc.wait(timeout=180)
+        if not saw_delta and result_text:
+            total = len(result_text.split())
+            yield _delta_event(result_text)
+        yield from _close_events(total)
+    finally:
+        if proc.poll() is None:
+            try:
+                proc.kill()
+                proc.wait(timeout=5)
+            except Exception:
+                pass
 
 
 @app.post("/v1/messages")
