@@ -46,7 +46,6 @@ def validate_profile(request: Request):
 
 @router.post("/import")
 async def import_cv(request: Request, file: UploadFile = File(...)):
-    from jobhunt.llm import get_provider
     svc = _get_service(request)
     config = request.app.state.config
     llm = get_provider(config)
@@ -82,7 +81,7 @@ async def profile_chat(request: Request, body: dict):
 
     messages = [Message(role="system", content=system_prompt)]
     for m in user_messages:
-        messages.append(Message(role=m["role"], content=m["content"]))
+        messages.append(Message(role=m.get("role", "user"), content=m.get("content", "")))
 
     response = await llm.complete(messages)
 
