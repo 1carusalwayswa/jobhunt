@@ -93,6 +93,57 @@ async def rescore_job(request: Request, job_id: int):
     return result
 
 
+@router.post("/scanner/rescore-unscored")
+async def rescore_unscored(request: Request):
+    db = request.app.state.db
+    unscored = db.fetch_all(
+        "SELECT j.id FROM jobs j LEFT JOIN scores s ON j.id = s.job_id "
+        "WHERE s.id IS NULL AND j.status = 'new' ORDER BY j.id LIMIT 50"
+    )
+    if not unscored:
+        return {"rescored": 0, "message": "No unscored jobs"}
+    try:
+        llm = get_provider(request.app.state.config)
+    except Exception:
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=500, content={"error": "No LLM configured"})
+    svc = _scanner_svc(request)
+    results = []
+    for row in unscored:
+        result = await svc.rescore_job(row["id"], llm)
+        if result:
+            results.append({"job_id": row["id"], "score": result["score"]})
+    return {"rescored": len(results), "results": results}
+
+
+@router.post("/scanner/cleanup")
+def cleanup_jobs(request: Request, body: dict | None = None):
+    """Bulk-ignore gated and low-score jobs."""
+    body = body or {}
+    threshold = body.get("threshold", 40)
+    db = request.app.state.db
+
+    gated = db.fetch_all(
+        "SELECT DISTINCT s.job_id FROM scores s JOIN jobs j ON j.id = s.job_id "
+        "WHERE s.gated_by IS NOT NULL AND j.status = 'new'"
+    )
+    low = db.fetch_all(
+        "SELECT DISTINCT j.id as job_id FROM jobs j JOIN scores s ON j.id = s.job_id "
+        "WHERE s.gated_by IS NULL AND s.score < ? AND j.status = 'new'",
+        (threshold,),
+    )
+
+    ids = [r["job_id"] for r in gated] + [r["job_id"] for r in low]
+    if ids:
+        placeholders = ",".join("?" * len(ids))
+        db.execute(
+            f"UPDATE jobs SET status = 'ignored' WHERE id IN ({placeholders})",
+            tuple(ids),
+        )
+
+    return {"ignored": len(ids), "gated": len(gated), "low_score": len(low), "threshold": threshold}
+
+
 @router.get("/scanner/status")
 def scanner_status(request: Request):
     scheduler = getattr(request.app.state, "scheduler", None)
@@ -154,6 +205,20 @@ def delete_rule(request: Request, rule_id: int):
 
 
 # --- Search Config ---
+
+@router.post("/search-lanes/suggest")
+async def suggest_lanes(request: Request):
+    from jobhunt.core.profile import ProfileService
+    profile_svc = ProfileService(request.app.state.db)
+    profile = profile_svc.get()
+    if not profile or not profile.skills:
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=400, content={"error": "Profile with skills required"})
+    llm = get_provider(request.app.state.config)
+    fetcher = _fetcher_svc(request)
+    lanes = await fetcher.suggest_lanes(profile, llm)
+    return lanes
+
 
 @router.get("/search-config")
 def get_search_config(request: Request):
@@ -224,9 +289,12 @@ def delete_target_company(request: Request, company_id: int):
 # --- Fetch (manual trigger) ---
 
 @router.post("/scanner/fetch")
-def trigger_fetch(request: Request):
+async def trigger_fetch(request: Request):
+    import json as _json
     from jobhunt.core.dedup import DedupService
     from jobhunt.core.gates import run_deterministic_gates
+    from jobhunt.core.profile import ProfileService
+    from jobhunt.core.scorer import score_job
 
     fetcher = _fetcher_svc(request)
     raw_jobs = fetcher.fetch_all()
@@ -236,14 +304,40 @@ def trigger_fetch(request: Request):
     new_jobs = dedup.dedup_jobs(raw_jobs)
 
     job_svc = _job_svc(request)
+    db = request.app.state.db
+
+    try:
+        llm = get_provider(request.app.state.config)
+    except Exception:
+        llm = None
+
+    profile_svc = ProfileService(db)
+    profile = profile_svc.get()
+    rules_svc = _rules_svc(request)
+    cap_tier_rules = rules_svc.list_rules(rule_type="cap") + rules_svc.list_rules(rule_type="tier")
+    calibrations = db.fetch_all("SELECT * FROM calibrations ORDER BY id DESC LIMIT 5")
+    lanes = [l["name"] for l in fetcher.get_lanes()]
+
     created = []
     for job_data in new_jobs:
         job = job_svc.create_job(job_data)
         gate_result = run_deterministic_gates(job)
         if gate_result:
-            request.app.state.db.execute(
+            db.execute(
                 "INSERT INTO scores (job_id, score, rationale, gated_by) VALUES (?, ?, ?, ?)",
                 (job["id"], gate_result["score"], gate_result["reason"], gate_result["gated_by"]),
+            )
+        elif llm and profile:
+            score_result = await score_job(
+                job, profile, cap_tier_rules, llm,
+                calibrations=calibrations, lanes=lanes,
+            )
+            db.execute(
+                "INSERT INTO scores (job_id, score, rationale, matched_skills, gated_by) VALUES (?, ?, ?, ?, ?)",
+                (job["id"], score_result["score"],
+                 score_result.get("reason") or score_result.get("rationale", ""),
+                 _json.dumps(score_result.get("matched_skills", [])),
+                 None),
             )
         created.append(job)
 

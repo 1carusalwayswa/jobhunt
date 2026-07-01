@@ -308,6 +308,38 @@ class FetcherService:
     def delete_target_company(self, company_id: int) -> None:
         self._db.execute("DELETE FROM target_companies WHERE id = ?", (company_id,))
 
+    async def suggest_lanes(self, profile, llm) -> list[dict]:
+        from jobhunt.llm.base import Message
+        skills_text = ", ".join(f"{s.name} ({s.level})" for s in profile.skills) if profile.skills else ""
+        exp_text = "; ".join(f"{e.role} at {e.company}" for e in profile.experiences) if profile.experiences else ""
+        prompt = f"""Based on this candidate profile, suggest 2-5 job search lanes for the Swedish IT job market.
+
+Skills: {skills_text}
+Experience: {exp_text}
+
+Each lane should have:
+- name: short identifier (e.g. "backend", "data-engineering", "devops")
+- keywords: array of 2-4 search keywords that would find relevant jobs on Swedish job boards (use English technical terms)
+- threshold: minimum match score 0-100 (default 65)
+
+Return a JSON array of lane objects. Example:
+[{{"name": "backend", "keywords": ["python", "fastapi", "django"], "threshold": 65}}]
+
+Return ONLY the JSON array, no markdown fences or extra text."""
+
+        response = await llm.complete([
+            Message(role="system", content="You are a job search advisor for the Swedish IT market. Output only valid JSON."),
+            Message(role="user", content=prompt),
+        ])
+        import json as _json
+        cleaned = response.strip()
+        if cleaned.startswith("```"):
+            cleaned = cleaned.split("\n", 1)[1] if "\n" in cleaned else cleaned[3:]
+            if cleaned.endswith("```"):
+                cleaned = cleaned[:-3]
+            cleaned = cleaned.strip()
+        return _json.loads(cleaned)
+
     def fetch_jobtech(self) -> list[dict]:
         config = self.get_search_config()
         lanes = self.get_lanes()

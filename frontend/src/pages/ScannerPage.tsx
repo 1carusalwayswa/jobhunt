@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch, apiPut, apiPost } from "../api/client";
+import SearchConfig from "../components/SearchConfig";
 import JobDetail from "../components/JobDetail";
 import ScoringRules from "../components/ScoringRules";
 
@@ -18,6 +19,8 @@ interface Job {
   company: string;
   location: string;
   status: string;
+  lane?: string;
+  maybe_applied?: boolean;
   fetched_at: string;
   jd_text: string;
   latest_score: Score | null;
@@ -36,6 +39,7 @@ export default function ScannerPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [selectedJobId, setSelectedJobId] = useState<number | null>(null);
   const [showRules, setShowRules] = useState(false);
+  const [showConfig, setShowConfig] = useState(false);
   const [showScanForm, setShowScanForm] = useState(false);
   const [scanForm, setScanForm] = useState({ title: "", company: "", location: "", jd_text: "" });
 
@@ -69,7 +73,26 @@ export default function ScannerPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["scanner-status"] }),
   });
 
-  const jobs = jobsData?.jobs ?? [];
+  const fetchNow = useMutation({
+    mutationFn: () => apiPost<{ fetched: number; new: number }>("/scanner/fetch", {}),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
+  });
+
+  const cleanup = useMutation({
+    mutationFn: (threshold: number) =>
+      apiPost<{ ignored: number; gated: number; low_score: number }>("/scanner/cleanup", { threshold }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
+  });
+
+  const [minScore, setMinScore] = useState(0);
+
+  const jobs = (jobsData?.jobs ?? []).filter((j) => {
+    if (minScore <= 0) return true;
+    const s = j.latest_score;
+    if (!s) return true; // show unscored
+    if (s.gated_by) return false;
+    return s.score >= minScore;
+  });
 
   return (
     <div className="flex gap-6 h-full">
@@ -87,14 +110,45 @@ export default function ScannerPage() {
               Auto-scan
             </label>
             <button
-              onClick={() => setShowRules(!showRules)}
+              onClick={() => fetchNow.mutate()}
+              disabled={fetchNow.isPending}
+              className="btn-primary text-xs"
+            >
+              {fetchNow.isPending ? "Fetching..." : "Fetch Now"}
+            </button>
+            {fetchNow.isSuccess && (
+              <span className="text-xs font-mono text-emerald-400">
+                +{(fetchNow.data as { new: number }).new} new
+              </span>
+            )}
+            <button
+              onClick={() => cleanup.mutate(40)}
+              disabled={cleanup.isPending}
+              className="text-xs text-red-400 hover:text-red-300 font-mono transition-colors"
+              title="Ignore all gated + score<40 jobs"
+            >
+              {cleanup.isPending ? "Cleaning..." : "🧹 Cleanup"}
+            </button>
+            {cleanup.isSuccess && (
+              <span className="text-xs font-mono text-amber-400">
+                -{(cleanup.data as { ignored: number }).ignored}
+              </span>
+            )}
+            <button
+              onClick={() => { setShowConfig(!showConfig); if (showRules) setShowRules(false); }}
+              className={`btn-ghost text-xs ${showConfig ? "border-cy-active text-cy" : ""}`}
+            >
+              Config
+            </button>
+            <button
+              onClick={() => { setShowRules(!showRules); if (showConfig) setShowConfig(false); }}
               className={`btn-ghost text-xs ${showRules ? "border-cy-active text-cy" : ""}`}
             >
               Rules
             </button>
             <button
               onClick={() => setShowScanForm(!showScanForm)}
-              className="btn-primary text-xs"
+              className="btn-ghost text-xs"
             >
               + Add Job
             </button>
@@ -156,6 +210,22 @@ export default function ScannerPage() {
           ))}
         </div>
 
+        <div className="flex items-center gap-3 text-xs font-mono text-ink-200">
+          <span>Min score:</span>
+          {[0, 30, 40, 50, 60, 70].map((v) => (
+            <button
+              key={v}
+              onClick={() => setMinScore(v)}
+              className={`px-2 py-0.5 rounded-sm transition-colors ${
+                minScore === v ? "bg-cy-dim text-cy border border-cy-active" : "hover:text-ink-50"
+              }`}
+            >
+              {v === 0 ? "All" : `${v}+`}
+            </button>
+          ))}
+          <span className="ml-auto text-ink-100">{jobs.length} / {jobsData?.total ?? 0}</span>
+        </div>
+
         {isLoading ? (
           <div className="text-ink-100 font-mono text-sm">Loading...</div>
         ) : jobs.length === 0 ? (
@@ -169,6 +239,7 @@ export default function ScannerPage() {
                 <th className="pb-2 section-label">Score</th>
                 <th className="pb-2 section-label">Title</th>
                 <th className="pb-2 section-label">Company</th>
+                <th className="pb-2 section-label">Lane</th>
                 <th className="pb-2 section-label">Status</th>
                 <th className="pb-2 section-label">Actions</th>
               </tr>
@@ -201,11 +272,17 @@ export default function ScannerPage() {
                     <td className="py-3 text-ink-50">{job.title}</td>
                     <td className="py-3 text-ink-100">{job.company}</td>
                     <td className="py-3">
+                      <span className="text-ink-100 font-mono text-[10px]">{job.lane ?? ""}</span>
+                    </td>
+                    <td className="py-3">
                       <span className={`font-mono text-[10px] uppercase tracking-wider ${
                         job.status === "shortlisted" ? "text-emerald-400" :
                         job.status === "applied" ? "text-cy" :
                         job.status === "ignored" ? "text-ink-200" : "text-ink-100"
                       }`}>{job.status}</span>
+                      {job.maybe_applied && (
+                        <span className="ml-1 text-[9px] text-amber-400 font-mono" title="Maybe Applied">MA</span>
+                      )}
                     </td>
                     <td className="py-3">
                       <div className="flex gap-2" onClick={(e) => e.stopPropagation()}>
@@ -243,6 +320,12 @@ export default function ScannerPage() {
       {showRules && (
         <div className="w-96 border-l border-cy-border pl-6 overflow-y-auto">
           <ScoringRules />
+        </div>
+      )}
+
+      {showConfig && (
+        <div className="w-[420px] border-l border-cy-border pl-6 overflow-y-auto">
+          <SearchConfig />
         </div>
       )}
     </div>

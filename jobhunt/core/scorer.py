@@ -6,7 +6,7 @@ from jobhunt.core.profile import Profile
 from jobhunt.llm.base import LLMProvider, Message
 
 
-def build_scoring_prompt(job: dict, profile: Profile, rules: list[dict], calibrations: list[dict] | None = None) -> str:
+def build_scoring_prompt(job: dict, profile: Profile, rules: list[dict], calibrations: list[dict] | None = None, lanes: list[str] | None = None) -> str:
     skills_text = ", ".join(
         f"{s.name} ({s.level})" for s in profile.skills
     ) if profile.skills else "No skills listed"
@@ -48,6 +48,22 @@ def build_scoring_prompt(job: dict, profile: Profile, rules: list[dict], calibra
                 f"{' — ' + cal['feedback'] if cal.get('feedback') else ''}\n"
             )
 
+    gates_text = ""
+    gated_by = job.get("gated_by")
+    maybe_applied = job.get("maybe_applied")
+    if gated_by:
+        gates_text += f"\n- GATE FLAGS from deterministic pre-screening: {gated_by}"
+    if maybe_applied:
+        gates_text += f"\n- MAYBE_APPLIED signal: candidate may have already applied to this job — treat as informational only, do not adjust score"
+    if not gates_text:
+        gates_text = "\nNo gate flags."
+
+    lanes_text = ""
+    if lanes:
+        lanes_text = "\nValid lane names: " + ", ".join(lanes)
+    else:
+        lanes_text = "\nNo lanes configured — use empty string for lane."
+
     return f"""Score how well this candidate matches this job posting.
 
 ## Candidate Profile
@@ -62,13 +78,47 @@ def build_scoring_prompt(job: dict, profile: Profile, rules: list[dict], calibra
 - Location: {job.get('location', '')}
 - Description: {job.get('jd_text', '')}
 
+## Gate Flags
+{gates_text}
+
 ## Scoring Rules
 Apply these rules when determining the score:{rules_text}
 {calibration_text}
+## Pre-Scoring Checklist
+Work through each item before assigning a score:
+1. Is the company a staffing/consulting intermediary or mass-posting recruiter? → cap ≤58
+2. Does the JD require tool stacks or technologies the profile completely lacks? → check profile gap gate flags and cap ≤55 if core stack is missing
+3. Does the JD require deep implementation expertise the profile only touches superficially? → cap ≤55
+4. Is the JD title Senior/Staff/Lead/Principal, or does the JD expect lead-level ownership? → cap ≤50
+5. Is the JD entirely or predominantly in Swedish with no English? → deduct ~10 points
+6. Are there gate flags from deterministic pre-screening above? → respect their caps as hard ceilings
+
+## Gap Cap Table (hit = hard ceiling; take the lowest applicable cap)
+| Gap condition | Score cap |
+|---|---|
+| Senior / lead / principal / staff level requirement | ≤50 |
+| Profile gap gate triggered (from gate flags) | ≤ cap from gate flag |
+| Missing JD's must-have core stack | ≤55 |
+| Staffing agency / mass-posted consulting intermediary | ≤58 |
+
+## Evidence-Level Verification
+Distinguish carefully: "used it / ran on it" is NOT the same as "built / debugged it". Application-layer usage is NOT implementation depth. Only count skills as matched when the profile demonstrates the depth the JD requires.
+
+## Tier Anchors
+- 80–90: Level fit + core stack coverage + direct lane match + differentiating signal. Missing any ONE of these → score <80.
+- 70–79: In-lane, good core stack coverage, slight level mismatch OR average differentiation.
+- 60–69: In-lane but with material gaps in stack or seniority.
+- <60: Multiple gaps, staffing intermediary, or core stack fundamentally mismatched.
+
+## Lane Assignment
+{lanes_text}
+Assign the single best-matching lane, or empty string if none fits.
+
 ## Instructions
 Return a JSON object with exactly these keys:
-- "score": integer 0-100 (how well the candidate matches)
-- "rationale": string (2-3 sentence explanation of the score)
+- "score": integer 0-100
+- "lane": string — one of the valid lane names above, or empty string
+- "reason": string — one sentence that names both the main hits AND the main gaps
 - "matched_skills": array of strings (candidate skills that match the job)
 
 Return ONLY the JSON object, no markdown fences or extra text."""
@@ -77,8 +127,9 @@ Return ONLY the JSON object, no markdown fences or extra text."""
 async def score_job(
     job: dict, profile: Profile, rules: list[dict], llm: LLMProvider,
     model: str | None = None, calibrations: list[dict] | None = None,
+    lanes: list[str] | None = None,
 ) -> dict:
-    prompt = build_scoring_prompt(job, profile, rules, calibrations)
+    prompt = build_scoring_prompt(job, profile, rules, calibrations, lanes)
     try:
         response = await llm.complete(
             [
@@ -96,12 +147,16 @@ async def score_job(
         data = json.loads(cleaned)
         return {
             "score": int(data.get("score", 0)),
-            "rationale": str(data.get("rationale", "")),
+            "lane": str(data.get("lane", "")),
+            "reason": str(data.get("reason", "")),
+            "rationale": str(data.get("reason", data.get("rationale", ""))),
             "matched_skills": list(data.get("matched_skills", [])),
         }
     except (json.JSONDecodeError, KeyError, ValueError) as e:
         return {
             "score": 0,
+            "lane": "",
+            "reason": f"Scoring failed: {e}",
             "rationale": f"Scoring failed: {e}",
             "matched_skills": [],
         }
