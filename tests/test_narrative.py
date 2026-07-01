@@ -1,5 +1,18 @@
+import json
+
 import pytest
+from fastapi.testclient import TestClient
+from unittest.mock import AsyncMock, patch
+
+from jobhunt.app import create_app
 from jobhunt.core.profile import Profile, Narrative, Experience, Skill, ProfileService
+
+
+@pytest.fixture
+def client(tmp_path):
+    app = create_app(data_dir=tmp_path)
+    with TestClient(app) as c:
+        yield c
 
 
 def test_narrative_defaults():
@@ -72,3 +85,63 @@ def test_profile_without_narrative_loads_defaults(db):
     svc.save(p)
     loaded = svc.get()
     assert loaded.narrative.interview_phase == "not_started"
+
+
+def test_guided_chat_returns_reply_and_updates(client):
+    mock_response = json.dumps({
+        "reply": "How many years have you been writing Python?",
+        "profile_updates": {
+            "basics": {"role_summary": "backend engineer"},
+            "narrative": {"interview_phase": "macro"},
+        },
+    })
+
+    with patch("jobhunt.api.profile.get_provider") as mock_get:
+        mock_llm = AsyncMock()
+        mock_llm.complete.return_value = mock_response
+        mock_get.return_value = mock_llm
+
+        resp = client.post("/api/profile/chat", json={
+            "messages": [
+                {"role": "user", "content": "I'm a backend engineer with 5 years experience"}
+            ],
+        })
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "reply" in data
+    assert data["reply"] == "How many years have you been writing Python?"
+    assert "profile_updates" in data
+
+
+def test_guided_chat_applies_profile_updates(client):
+    client.put("/api/profile", json={
+        "basics": {"name": "Test User"},
+        "experiences": [],
+        "education": [],
+        "skills": [],
+    })
+
+    mock_response = json.dumps({
+        "reply": "Got it.",
+        "profile_updates": {
+            "basics": {"role_summary": "backend engineer"},
+            "narrative": {"interview_phase": "macro"},
+        },
+    })
+
+    with patch("jobhunt.api.profile.get_provider") as mock_get:
+        mock_llm = AsyncMock()
+        mock_llm.complete.return_value = mock_response
+        mock_get.return_value = mock_llm
+
+        client.post("/api/profile/chat", json={
+            "messages": [
+                {"role": "user", "content": "I'm a backend engineer"}
+            ],
+        })
+
+    resp = client.get("/api/profile")
+    profile = resp.json()
+    assert profile["basics"].get("role_summary") == "backend engineer"
+    assert profile["narrative"]["interview_phase"] == "macro"
