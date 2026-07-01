@@ -145,6 +145,18 @@ export default function ApplyPage() {
     },
   });
 
+  const saveLesson = useMutation({
+    mutationFn: (rule: string) =>
+      apiPost("/lessons", { scope: "apply", rule, source: "hr_gate" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["lessons"] }),
+  });
+
+  const handleSelectApp = (id: number) => {
+    generateStrategy.reset();
+    saveStrategy.reset();
+    setSelectedApp(id);
+  };
+
   const latestDoc = (type: string) =>
     appDetail?.documents
       ?.filter((d) => d.doc_type === type)
@@ -194,7 +206,7 @@ export default function ApplyPage() {
             {applications.map((app) => (
               <button
                 key={app.id}
-                onClick={() => setSelectedApp(app.id)}
+                onClick={() => handleSelectApp(app.id)}
                 className={`w-full text-left p-3 rounded-sm text-sm transition-colors duration-150 ${
                   selectedApp === app.id
                     ? "bg-cy-dim border border-cy-active text-cy"
@@ -476,6 +488,12 @@ export default function ApplyPage() {
                                   <p className="text-ink-200 mt-1">
                                     Fix: {issue.suggestion}
                                   </p>
+                                  <button
+                                    onClick={() => saveLesson.mutate(issue.description)}
+                                    className="mt-1 text-[10px] font-mono text-ink-200 border border-ink-300 rounded-sm px-1.5 py-0.5 hover:border-cy-active hover:text-cy transition-colors"
+                                  >
+                                    Save as Lesson
+                                  </button>
                                 </div>
                               ))}
                             </div>
@@ -576,6 +594,12 @@ export default function ApplyPage() {
                                   <p className="text-ink-200 mt-1">
                                     Fix: {issue.suggestion}
                                   </p>
+                                  <button
+                                    onClick={() => saveLesson.mutate(issue.description)}
+                                    className="mt-1 text-[10px] font-mono text-ink-200 border border-ink-300 rounded-sm px-1.5 py-0.5 hover:border-cy-active hover:text-cy transition-colors"
+                                  >
+                                    Save as Lesson
+                                  </button>
                                 </div>
                               ))}
                             </div>
