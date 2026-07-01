@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 
 from jobhunt.core.profile import Profile
@@ -66,10 +67,17 @@ def _lessons_context(lessons: list[str]) -> str:
     return f"\n\n## Generation Rules (MUST follow)\n{numbered}"
 
 
-def _resume_prompt(profile: Profile, job: dict, lessons: list[str]) -> str:
+def _strategy_context(strategy: dict | None) -> str:
+    if not strategy:
+        return ""
+    return f"\n\n## Generation Strategy (confirmed by user)\n{json.dumps(strategy, indent=2)}\n\nFollow this strategy when generating the document."
+
+
+def _resume_prompt(profile: Profile, job: dict, lessons: list[str], strategy: dict | None = None) -> str:
     context = _profile_context(profile)
     narrative = _narrative_context(profile)
     lessons_text = _lessons_context(lessons)
+    strategy_text = _strategy_context(strategy)
 
     narrative_section = f"\n\n## Candidate Narrative\n{narrative}" if narrative else ""
 
@@ -91,13 +99,14 @@ Description: {job.get('jd_text', '')}
 - Tailor bullet points to emphasize skills matching the job description
 - Use the candidate narrative (career story, validated claims, skill depths) to write richer, more specific bullets
 - Keep to exactly one page
-- Return ONLY the complete LaTeX source code, no markdown fences or explanation{lessons_text}"""
+- Return ONLY the complete LaTeX source code, no markdown fences or explanation{lessons_text}{strategy_text}"""
 
 
-def _cover_letter_prompt(profile: Profile, job: dict, lessons: list[str]) -> str:
+def _cover_letter_prompt(profile: Profile, job: dict, lessons: list[str], strategy: dict | None = None) -> str:
     context = _profile_context(profile)
     narrative = _narrative_context(profile)
     lessons_text = _lessons_context(lessons)
+    strategy_text = _strategy_context(strategy)
 
     narrative_section = f"\n\n## Candidate Narrative\n{narrative}" if narrative else ""
 
@@ -121,7 +130,7 @@ Description: {job.get('jd_text', '')}
 - HR quick-scan friendly: clear structure, key terms bold
 - Tailor content to the specific job description
 - Keep professional, plain, and factual
-- Return ONLY the complete LaTeX source code, no markdown fences or explanation{lessons_text}"""
+- Return ONLY the complete LaTeX source code, no markdown fences or explanation{lessons_text}{strategy_text}"""
 
 
 SYSTEM_RESUME = "You are a professional resume writer. Output only valid LaTeX source code. Follow all generation rules exactly."
@@ -131,8 +140,9 @@ SYSTEM_COVER = "You are a professional cover letter writer. Output only valid La
 async def generate_resume(
     profile: Profile, job: dict, llm: LLMProvider,
     lessons: list[str] | None = None, model: str | None = None,
+    strategy: dict | None = None,
 ) -> str:
-    prompt = _resume_prompt(profile, job, lessons or [])
+    prompt = _resume_prompt(profile, job, lessons or [], strategy=strategy)
     response = await llm.complete(
         [Message(role="system", content=SYSTEM_RESUME), Message(role="user", content=prompt)],
         model=model,
@@ -143,8 +153,9 @@ async def generate_resume(
 async def generate_cover_letter(
     profile: Profile, job: dict, llm: LLMProvider,
     lessons: list[str] | None = None, model: str | None = None,
+    strategy: dict | None = None,
 ) -> str:
-    prompt = _cover_letter_prompt(profile, job, lessons or [])
+    prompt = _cover_letter_prompt(profile, job, lessons or [], strategy=strategy)
     response = await llm.complete(
         [Message(role="system", content=SYSTEM_COVER), Message(role="user", content=prompt)],
         model=model,

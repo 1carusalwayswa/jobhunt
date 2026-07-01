@@ -94,10 +94,12 @@ async def generate_document(request: Request, app_id: int, doc_type: str):
     scope = doc_type if doc_type in ("resume", "cover_letter") else None
     lessons = lessons_svc.get_enabled_rules(scope=scope)
 
+    strategy = svc.get_strategy(app_id)
+
     if doc_type == "resume":
-        latex = await generate_resume(profile, job, llm, lessons=lessons)
+        latex = await generate_resume(profile, job, llm, lessons=lessons, strategy=strategy)
     elif doc_type == "cover_letter":
-        latex = await generate_cover_letter(profile, job, llm, lessons=lessons)
+        latex = await generate_cover_letter(profile, job, llm, lessons=lessons, strategy=strategy)
     else:
         return JSONResponse(status_code=400, content={"error": f"Invalid doc_type: {doc_type}"})
 

@@ -1,8 +1,15 @@
 from __future__ import annotations
 
 import json
+import re
 
 from jobhunt.db.engine import Database
+
+
+def _clean_json(text: str) -> str:
+    text = text.strip()
+    m = re.match(r'```(?:json)?\s*\n?(.*?)\n?\s*```', text, re.DOTALL)
+    return m.group(1).strip() if m else text
 
 
 class ApplicationService:
@@ -114,7 +121,7 @@ Respond with VALID JSON only:
             Message(role="user", content=prompt),
         ])
 
-        strategy = json.loads(response)
+        strategy = json.loads(_clean_json(response))
         return strategy
 
     # --- HR Gate Review ---
@@ -168,7 +175,7 @@ verdict = "green" if no issues, "yellow" if only yellow issues, "red" if any red
             Message(role="user", content=prompt),
         ])
 
-        review = json.loads(response)
+        review = json.loads(_clean_json(response))
         self.save_hr_review(doc_id, review)
         return review
 
