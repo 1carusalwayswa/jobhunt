@@ -139,6 +139,13 @@ def save_strategy(request: Request, app_id: int, body: dict):
 @router.post("/applications/{app_id}/hr-review/{doc_id}")
 async def hr_review(request: Request, app_id: int, doc_id: int):
     svc = _get_app_svc(request)
+    app = svc.get_application(app_id)
+    if not app:
+        return JSONResponse(status_code=404, content={"error": "Application not found"})
+    doc = svc.get_document(doc_id)
+    if not doc or doc["application_id"] != app_id:
+        return JSONResponse(status_code=404, content={"error": "Document not found for this application"})
+
     profile_svc = ProfileService(request.app.state.db)
     profile = profile_svc.get()
 
