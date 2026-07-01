@@ -9,9 +9,11 @@ class JobService:
 
     def create_job(self, data: dict) -> dict:
         cur = self._db.execute(
-            "INSERT INTO jobs (title, company, location, source_url, jd_text, source) VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO jobs (title, company, location, source_url, jd_text, source, occupation_group, must_have_languages, lane, maybe_applied) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (data["title"], data["company"], data.get("location", ""),
-             data.get("source_url") or None, data.get("jd_text", ""), data.get("source", "manual")),
+             data.get("source_url") or None, data.get("jd_text", ""), data.get("source", "manual"),
+             data.get("occupation_group", ""), data.get("must_have_languages", "[]"),
+             data.get("lane", ""), data.get("maybe_applied", 0)),
         )
         return self.get_job(cur.lastrowid)
 

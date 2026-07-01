@@ -3,11 +3,11 @@
 @tailwind utilities;
 
 @layer base {
-  * { border-color: rgba(56, 189, 248, 0.08); }
+  * { border-color: rgba(148, 163, 184, 0.15); }
   body {
     font-family: 'Outfit', sans-serif;
-    background: #06090f;
-    color: #c8d6e5;
+    background: #0b1120;
+    color: #e2e8f0;
     -webkit-font-smoothing: antialiased;
   }
   body::before {
@@ -20,12 +20,12 @@
   }
   ::-webkit-scrollbar { width: 6px; }
   ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.15); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 3px; }
   input, textarea, select {
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.8125rem;
   }
-  input::placeholder, textarea::placeholder { color: #2d3748; }
+  input::placeholder, textarea::placeholder { color: #475569; }
 }
 
 @layer components {

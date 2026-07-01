@@ -18,6 +18,30 @@ BUILTIN_RULES = [
         "sort_order": 2,
     },
     {
+        "type": "gate", "name": "swedish_hard_requirement",
+        "description": "Exclude jobs requiring fluent Swedish as a hard requirement",
+        "config": json.dumps({"field": "jd_text", "op": "swedish_hard_required", "value": ""}),
+        "sort_order": 3,
+    },
+    {
+        "type": "gate", "name": "citizenship_gate",
+        "description": "Exclude jobs requiring Swedish citizenship or security clearance",
+        "config": json.dumps({"field": "jd_text", "op": "citizenship_gate", "value": ""}),
+        "sort_order": 4,
+    },
+    {
+        "type": "gate", "name": "occupation_gate",
+        "description": "Exclude jobs in blacklisted occupation groups",
+        "config": json.dumps({"field": "occupation_group", "op": "occupation_gate", "value": ""}),
+        "sort_order": 5,
+    },
+    {
+        "type": "gate", "name": "profile_gap_gate",
+        "description": "Cap score for jobs requiring tool stacks not in candidate profile",
+        "config": json.dumps({"field": "jd_text", "op": "profile_gap_gate", "value": ""}),
+        "sort_order": 6,
+    },
+    {
         "type": "cap", "name": "senior_exp_cap",
         "description": "Cap score at 50 for senior/lead roles if candidate has <5 years experience",
         "config": json.dumps({"condition_prompt": "The role requires senior/lead experience but the candidate has less than 5 years", "max_score": 50}),

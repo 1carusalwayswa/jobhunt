@@ -6,6 +6,9 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from jobhunt.core.apply import ApplicationService
 from jobhunt.core.scanner import JobService
 from jobhunt.core.profile import ProfileService
+from jobhunt.core.generator import generate_resume, generate_cover_letter
+from jobhunt.core.lessons import LessonsService
+from jobhunt.llm import get_provider
 
 router = APIRouter(prefix="/apply", tags=["apply"])
 
@@ -69,9 +72,6 @@ def save_document(request: Request, app_id: int, body: dict):
 
 @router.post("/applications/{app_id}/generate/{doc_type}")
 async def generate_document(request: Request, app_id: int, doc_type: str):
-    from jobhunt.core.generator import generate_resume, generate_cover_letter
-    from jobhunt.llm import get_provider
-
     svc = _get_app_svc(request)
     app = svc.get_application(app_id)
     if not app:
@@ -90,10 +90,16 @@ async def generate_document(request: Request, app_id: int, doc_type: str):
     except Exception:
         return JSONResponse(status_code=500, content={"error": "LLM not configured"})
 
+    lessons_svc = LessonsService(request.app.state.db)
+    scope = doc_type if doc_type in ("resume", "cover_letter") else None
+    lessons = lessons_svc.get_enabled_rules(scope=scope)
+
+    strategy = svc.get_strategy(app_id)
+
     if doc_type == "resume":
-        latex = await generate_resume(profile, job, llm)
+        latex = await generate_resume(profile, job, llm, lessons=lessons, strategy=strategy)
     elif doc_type == "cover_letter":
-        latex = await generate_cover_letter(profile, job, llm)
+        latex = await generate_cover_letter(profile, job, llm, lessons=lessons, strategy=strategy)
     else:
         return JSONResponse(status_code=400, content={"error": f"Invalid doc_type: {doc_type}"})
 
@@ -101,7 +107,66 @@ async def generate_document(request: Request, app_id: int, doc_type: str):
     return doc
 
 
-@router.post("/applications/{app_id}/export/{doc_id}")
+@router.post("/applications/{app_id}/strategy")
+async def generate_strategy(request: Request, app_id: int):
+    svc = _get_app_svc(request)
+    app = svc.get_application(app_id)
+    if not app:
+        return JSONResponse(status_code=404, content={"error": "Application not found"})
+
+    job_svc = _get_job_svc(request)
+    job = job_svc.get_job(app["job_id"])
+    profile_svc = ProfileService(request.app.state.db)
+    profile = profile_svc.get()
+
+    if not profile:
+        return JSONResponse(status_code=400, content={"error": "No profile found"})
+
+    try:
+        llm = get_provider(request.app.state.config)
+    except Exception:
+        return JSONResponse(status_code=500, content={"error": "LLM not configured"})
+
+    strategy = await svc.generate_strategy(app_id, profile, job, llm)
+    return strategy
+
+
+@router.put("/applications/{app_id}/strategy")
+def save_strategy(request: Request, app_id: int, body: dict):
+    svc = _get_app_svc(request)
+    svc.save_strategy(app_id, body)
+    return {"ok": True}
+
+
+@router.post("/applications/{app_id}/hr-review/{doc_id}")
+async def hr_review(request: Request, app_id: int, doc_id: int):
+    svc = _get_app_svc(request)
+    app = svc.get_application(app_id)
+    if not app:
+        return JSONResponse(status_code=404, content={"error": "Application not found"})
+    doc = svc.get_document(doc_id)
+    if not doc or doc["application_id"] != app_id:
+        return JSONResponse(status_code=404, content={"error": "Document not found for this application"})
+
+    profile_svc = ProfileService(request.app.state.db)
+    profile = profile_svc.get()
+
+    if not profile:
+        return JSONResponse(status_code=400, content={"error": "No profile found"})
+
+    try:
+        llm = get_provider(request.app.state.config)
+    except Exception:
+        return JSONResponse(status_code=500, content={"error": "LLM not configured"})
+
+    lessons_svc = LessonsService(request.app.state.db)
+    lessons = lessons_svc.get_enabled_rules()
+
+    review = await svc.run_hr_review(doc_id, profile, lessons, llm)
+    return review
+
+
+@router.get("/applications/{app_id}/export/{doc_id}")
 def export_pdf(request: Request, app_id: int, doc_id: int):
     from jobhunt.core.pdf_export import compile_latex, check_tex_installed
 

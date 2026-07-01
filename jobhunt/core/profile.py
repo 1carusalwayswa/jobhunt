@@ -28,12 +28,21 @@ class Education(BaseModel):
     gpa: str | None = None
 
 
+class Narrative(BaseModel):
+    career_story: str = ""
+    validated_claims: list[str] = []
+    skill_depths: dict[str, str] = {}
+    career_direction: str = ""
+    interview_phase: str = "not_started"
+
+
 class Profile(BaseModel):
     id: int | None = None
     basics: dict = {}
     experiences: list[Experience] = []
     education: list[dict] = []
     skills: list[Skill] = []
+    narrative: Narrative = Narrative()
 
     @property
     def completeness_score(self) -> int:
