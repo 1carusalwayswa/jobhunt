@@ -2,44 +2,55 @@ from __future__ import annotations
 
 import json
 
+from jobhunt.core.gates import SWEDISH_MARKERS, SWEDISH_THRESHOLD, _HARD_PATTERNS
 from jobhunt.db.engine import Database
+
+CANONICAL_GATE_ORDER = [
+    "swedish_hard_requirement", "citizenship_gate", "staffing_gate",
+    "occupation_gate", "profile_gap_gate", "lang_gate",
+]
+
+DEFAULT_CONFIG_MERGE = {
+    "lang_gate": {"markers": SWEDISH_MARKERS, "threshold": SWEDISH_THRESHOLD},
+    "swedish_hard_requirement": {"patterns": _HARD_PATTERNS},
+}
 
 BUILTIN_RULES = [
     {
         "type": "gate", "name": "lang_gate",
         "description": "Exclude jobs with JD written entirely in Swedish",
-        "config": json.dumps({"field": "jd_text", "op": "is_swedish", "value": ""}),
-        "sort_order": 1,
+        "config": json.dumps({"field": "jd_text", "op": "is_swedish", "value": "", "markers": SWEDISH_MARKERS, "threshold": SWEDISH_THRESHOLD}),
+        "sort_order": 6,
     },
     {
         "type": "gate", "name": "staffing_gate",
         "description": "Exclude staffing/recruitment agency postings",
-        "config": json.dumps({"field": "company", "op": "contains", "value": "Randstad"}),
-        "sort_order": 2,
+        "config": json.dumps({"field": "company", "op": "staffing_gate", "value": ""}),
+        "sort_order": 3,
     },
     {
         "type": "gate", "name": "swedish_hard_requirement",
         "description": "Exclude jobs requiring fluent Swedish as a hard requirement",
-        "config": json.dumps({"field": "jd_text", "op": "swedish_hard_required", "value": ""}),
-        "sort_order": 3,
+        "config": json.dumps({"field": "jd_text", "op": "swedish_hard_required", "value": "", "patterns": _HARD_PATTERNS}),
+        "sort_order": 1,
     },
     {
         "type": "gate", "name": "citizenship_gate",
         "description": "Exclude jobs requiring Swedish citizenship or security clearance",
         "config": json.dumps({"field": "jd_text", "op": "citizenship_gate", "value": ""}),
-        "sort_order": 4,
+        "sort_order": 2,
     },
     {
         "type": "gate", "name": "occupation_gate",
         "description": "Exclude jobs in blacklisted occupation groups",
         "config": json.dumps({"field": "occupation_group", "op": "occupation_gate", "value": ""}),
-        "sort_order": 5,
+        "sort_order": 4,
     },
     {
         "type": "gate", "name": "profile_gap_gate",
         "description": "Cap score for jobs requiring tool stacks not in candidate profile",
         "config": json.dumps({"field": "jd_text", "op": "profile_gap_gate", "value": ""}),
-        "sort_order": 6,
+        "sort_order": 5,
     },
     {
         "type": "cap", "name": "senior_exp_cap",
@@ -71,6 +82,48 @@ class ScoringRulesService:
                     (rule["type"], rule["name"], rule.get("description", ""),
                      rule["config"], rule.get("sort_order", 0)),
                 )
+        self._merge_builtin_configs()
+        self._canonicalize_gate_order()
+
+    def _merge_builtin_configs(self) -> None:
+        for name, defaults in DEFAULT_CONFIG_MERGE.items():
+            row = self._db.fetch_one(
+                "SELECT id, config FROM scoring_rules WHERE name = ? AND is_builtin = 1", (name,)
+            )
+            if not row:
+                continue
+            config = json.loads(row["config"] or "{}")
+            changed = False
+            for k, v in defaults.items():
+                if k not in config:
+                    config[k] = v
+                    changed = True
+            if changed:
+                self._db.execute(
+                    "UPDATE scoring_rules SET config = ? WHERE id = ?",
+                    (json.dumps(config), row["id"]),
+                )
+        # legacy staffing seed used op=contains/Randstad, which never matched the
+        # real staffing list; correct it only if it is still the untouched default
+        row = self._db.fetch_one(
+            "SELECT id, config FROM scoring_rules WHERE name = 'staffing_gate' AND is_builtin = 1"
+        )
+        if row:
+            config = json.loads(row["config"] or "{}")
+            if config.get("op") == "contains" and config.get("value") == "Randstad":
+                config["op"] = "staffing_gate"
+                config["value"] = ""
+                self._db.execute(
+                    "UPDATE scoring_rules SET config = ? WHERE id = ?",
+                    (json.dumps(config), row["id"]),
+                )
+
+    def _canonicalize_gate_order(self) -> None:
+        for i, name in enumerate(CANONICAL_GATE_ORDER, start=1):
+            self._db.execute(
+                "UPDATE scoring_rules SET sort_order = ? WHERE name = ? AND is_builtin = 1",
+                (i, name),
+            )
 
     def list_rules(self, rule_type: str | None = None) -> list[dict]:
         if rule_type:

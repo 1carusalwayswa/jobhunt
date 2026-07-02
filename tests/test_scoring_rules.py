@@ -69,3 +69,60 @@ def test_list_by_type(rules_svc):
     rules_svc.seed_builtins()
     gates = rules_svc.list_rules(rule_type="gate")
     assert all(r["type"] == "gate" for r in gates)
+
+
+def test_seed_merges_marker_config(db):
+    import json
+    from jobhunt.core.scoring_rules import ScoringRulesService
+    from jobhunt.core.gates import SWEDISH_MARKERS, SWEDISH_THRESHOLD
+
+    svc = ScoringRulesService(db)
+    svc.seed_builtins()
+    lang = db.fetch_one("SELECT * FROM scoring_rules WHERE name = 'lang_gate'")
+    config = json.loads(lang["config"])
+    assert config["markers"] == SWEDISH_MARKERS
+    assert config["threshold"] == SWEDISH_THRESHOLD
+    hard = db.fetch_one("SELECT * FROM scoring_rules WHERE name = 'swedish_hard_requirement'")
+    assert json.loads(hard["config"])["patterns"]
+
+
+def test_seed_merge_preserves_user_edits(db):
+    import json
+    from jobhunt.core.scoring_rules import ScoringRulesService
+
+    svc = ScoringRulesService(db)
+    svc.seed_builtins()
+    lang = db.fetch_one("SELECT * FROM scoring_rules WHERE name = 'lang_gate'")
+    config = json.loads(lang["config"])
+    config["threshold"] = 99  # user edit
+    svc.update_rule(lang["id"], {"config": json.dumps(config)})
+    svc.seed_builtins()
+    after = json.loads(db.fetch_one(
+        "SELECT config FROM scoring_rules WHERE name = 'lang_gate'")["config"])
+    assert after["threshold"] == 99
+
+
+def test_seed_corrects_default_staffing_op(db):
+    import json
+    from jobhunt.core.scoring_rules import ScoringRulesService
+
+    # simulate legacy seed row
+    db.execute(
+        "INSERT INTO scoring_rules (type, name, description, config, is_builtin, sort_order) "
+        "VALUES ('gate', 'staffing_gate', '', ?, 1, 2)",
+        (json.dumps({"field": "company", "op": "contains", "value": "Randstad"}),),
+    )
+    ScoringRulesService(db).seed_builtins()
+    config = json.loads(db.fetch_one(
+        "SELECT config FROM scoring_rules WHERE name = 'staffing_gate'")["config"])
+    assert config["op"] == "staffing_gate"
+
+
+def test_seed_canonicalizes_gate_order(db):
+    from jobhunt.core.scoring_rules import ScoringRulesService, CANONICAL_GATE_ORDER
+
+    svc = ScoringRulesService(db)
+    svc.seed_builtins()
+    rules = svc.list_rules(rule_type="gate")
+    names_in_order = [r["name"] for r in rules]
+    assert names_in_order == CANONICAL_GATE_ORDER
