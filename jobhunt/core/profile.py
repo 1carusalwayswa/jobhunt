@@ -47,7 +47,7 @@ class Profile(BaseModel):
     @property
     def completeness_score(self) -> int:
         score = 0
-        total = 5
+        total = 6
         basics_fields = ["name", "email", "location", "work_permit", "years_exp"]
         filled = sum(1 for f in basics_fields if self.basics.get(f))
         if filled == len(basics_fields):
@@ -59,6 +59,8 @@ class Profile(BaseModel):
         if self.skills:
             score += 1
         if self.experiences and all(e.bullets for e in self.experiences):
+            score += 1
+        if self.narrative.interview_phase == "complete":
             score += 1
         return int(score / total * 100)
 

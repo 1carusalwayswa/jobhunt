@@ -69,4 +69,7 @@ def test_completeness_score():
         education=[{"institution": "U", "degree": "MSc"}],
         skills=[Skill(name="Python", level="experienced", evidence_refs=[0])],
     )
+    assert full.completeness_score == 83  # 5 of 6 parts without validated narrative
+
+    full.narrative.interview_phase = "complete"
     assert full.completeness_score == 100

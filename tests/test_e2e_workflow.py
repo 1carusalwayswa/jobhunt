@@ -77,7 +77,7 @@ class TestFullWorkflow:
         data = r.json()
         assert data["id"] is not None
         assert data["basics"]["name"] == "Test User"
-        assert data["completeness_score"] == 100
+        assert data["completeness_score"] == 83  # 5 of 6 parts; narrative interview not complete
 
     def test_settings_crud(self, app_client):
         r = app_client.get("/api/settings")
