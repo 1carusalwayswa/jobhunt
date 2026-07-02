@@ -149,7 +149,8 @@ async def generate_strategy(request: Request, app_id: int):
     except Exception:
         return JSONResponse(status_code=500, content={"error": "LLM not configured"})
 
-    strategy = await svc.generate_strategy(app_id, profile, job, llm)
+    lessons = LessonsService(request.app.state.db).get_enabled_rules(scope="apply")
+    strategy = await svc.generate_strategy(app_id, profile, job, llm, lessons=lessons)
     return strategy
 
 

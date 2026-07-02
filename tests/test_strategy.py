@@ -64,6 +64,22 @@ def test_generate_strategy(app_svc, sample_profile, sample_job):
     assert app_svc.get_strategy(app["id"]) is not None
 
 
+def test_strategy_prompt_contains_anti_fabrication_and_lessons(app_svc, sample_profile, sample_job):
+    mock_llm = AsyncMock()
+    mock_llm.complete.return_value = json.dumps({
+        "resume_strategy": {}, "cover_letter_strategy": {},
+    })
+    import asyncio
+    app = app_svc.create_application(job_id=1)
+    asyncio.run(app_svc.generate_strategy(
+        app["id"], sample_profile, sample_job, mock_llm,
+        lessons=["Only list skills explicitly present in the candidate profile"],
+    ))
+    prompt = mock_llm.complete.call_args.args[0][1].content
+    assert "Never claim facts absent from the profile" in prompt
+    assert "Only list skills explicitly present" in prompt
+
+
 def test_run_hr_review(app_svc, sample_profile):
     mock_llm = AsyncMock()
     mock_llm.complete.return_value = json.dumps({

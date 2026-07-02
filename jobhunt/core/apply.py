@@ -87,11 +87,13 @@ class ApplicationService:
             return json.loads(row["strategy"])
         return None
 
-    async def generate_strategy(self, app_id: int, profile, job: dict, llm) -> dict:
+    async def generate_strategy(self, app_id: int, profile, job: dict, llm,
+                                lessons: list[str] | None = None) -> dict:
         from jobhunt.llm.base import Message
 
         profile_ctx = json.dumps(profile.model_dump(), ensure_ascii=False, default=str)
         job_ctx = json.dumps({k: job.get(k, "") for k in ("title", "company", "location", "jd_text")}, ensure_ascii=False)
+        lessons_text = "\n".join(f"- {r}" for r in (lessons or [])) or "None"
 
         prompt = f"""Analyze this candidate profile against the target job and produce a generation strategy.
 
@@ -100,6 +102,14 @@ class ApplicationService:
 
 ## Target Job
 {job_ctx}
+
+## Generation Rules (these also apply to strategy)
+{lessons_text}
+
+## Hard Constraints
+- Never claim facts absent from the profile — citizenship, work permits, certifications,
+  availability, or any other biographical detail. If the profile does not state it, do not assert it.
+- Base every selling point on evidence present in the profile.
 
 Respond with VALID JSON only:
 {{
