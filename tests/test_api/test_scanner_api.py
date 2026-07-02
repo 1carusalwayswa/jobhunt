@@ -80,3 +80,42 @@ def test_update_job_status(client):
     resp = client.put(f"/api/jobs/{job['id']}/status", json={"status": "shortlisted"})
     assert resp.status_code == 200
     assert resp.json()["status"] == "shortlisted"
+
+
+def test_rescore_without_llm_returns_400(client):
+    from jobhunt.core.scanner import JobService
+    job = JobService(client.app.state.db).create_job({
+        "title": "Test Job", "company": "Co", "jd_text": "desc", "source": "manual",
+    })
+    resp = client.post(f"/api/scanner/rescore/{job['id']}")
+    assert resp.status_code == 400
+    assert "LLM not configured" in resp.json()["error"]
+
+
+def test_rescore_unscored_without_llm_returns_400(client):
+    from jobhunt.core.scanner import JobService
+    JobService(client.app.state.db).create_job({
+        "title": "Unscored", "company": "Co", "jd_text": "desc", "source": "manual",
+    })
+    resp = client.post("/api/scanner/rescore-unscored")
+    assert resp.status_code == 400
+    assert "LLM not configured" in resp.json()["error"]
+
+
+def test_manual_scan_without_llm_degrades_to_zero_score(client):
+    resp = client.post("/api/scanner/scan", json={
+        "title": "Backend Dev", "company": "Co", "jd_text": "Python backend role",
+    })
+    assert resp.status_code == 200
+    score = resp.json()["score"]
+    assert score["score"] == 0
+    assert "No LLM configured" in score["rationale"]
+
+
+def test_manual_scan_missing_fields_returns_400(client):
+    resp = client.post("/api/scanner/scan", json={"title": "X", "company": "Y"})
+    assert resp.status_code == 400
+    assert "jd_text" in resp.json()["error"]
+
+    resp = client.post("/api/scanner/scan", json={"jd_text": "some JD"})
+    assert resp.status_code == 400

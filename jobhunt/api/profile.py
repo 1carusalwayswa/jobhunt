@@ -6,6 +6,7 @@ from fastapi.responses import StreamingResponse
 from jobhunt.api.sse import sse_event
 from jobhunt.core.apply import _clean_json
 from jobhunt.core.profile import Profile, ProfileService
+from jobhunt.api.errors import llm_not_configured
 from jobhunt.llm import get_provider
 from jobhunt.llm.base import Message
 
@@ -96,7 +97,10 @@ def validate_profile(request: Request):
 async def import_cv(request: Request, file: UploadFile = File(...)):
     svc = _get_service(request)
     config = request.app.state.config
-    llm = get_provider(config)
+    try:
+        llm = get_provider(config)
+    except ValueError:
+        return llm_not_configured()
 
     content = await file.read()
     text = content.decode("utf-8", errors="ignore")
@@ -114,7 +118,10 @@ async def import_cv(request: Request, file: UploadFile = File(...)):
 @router.post("/chat")
 async def profile_chat(request: Request, body: dict):
     config = request.app.state.config
-    llm = get_provider(config)
+    try:
+        llm = get_provider(config)
+    except ValueError:
+        return llm_not_configured()
     svc = _get_service(request)
     profile = svc.get()
 

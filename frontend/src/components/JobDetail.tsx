@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { apiFetch, apiPost } from "../api/client";
 
 interface Score {
@@ -22,6 +23,7 @@ interface JobFull {
 
 export default function JobDetail({ jobId, onClose }: { jobId: number; onClose: () => void }) {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { data: job, isLoading } = useQuery<JobFull>({
     queryKey: ["job", jobId],
     queryFn: () => apiFetch(`/jobs/${jobId}`),
@@ -36,12 +38,12 @@ export default function JobDetail({ jobId, onClose }: { jobId: number; onClose: 
   });
 
   const apply = useMutation({
-    mutationFn: () => apiPost(`/apply/applications`, { job_id: jobId }),
-    onSuccess: () => {
+    mutationFn: () => apiPost<{ id: number }>(`/apply/applications`, { job_id: jobId }),
+    onSuccess: (created) => {
       qc.invalidateQueries({ queryKey: ["job", jobId] });
       qc.invalidateQueries({ queryKey: ["jobs"] });
       qc.invalidateQueries({ queryKey: ["applications"] });
-      window.location.hash = "#apply";
+      navigate("/apply", { state: { appId: created.id } });
     },
   });
 
@@ -107,6 +109,9 @@ export default function JobDetail({ jobId, onClose }: { jobId: number; onClose: 
           >
             {rescore.isPending ? "Rescoring..." : "↻ Rescore"}
           </button>
+          {rescore.isError && (
+            <p className="text-xs text-red-400 font-mono">{(rescore.error as Error).message}</p>
+          )}
         </div>
       )}
 

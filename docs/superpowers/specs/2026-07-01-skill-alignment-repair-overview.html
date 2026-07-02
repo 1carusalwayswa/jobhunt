@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>技能对齐修复 — 总览</title>
+<style>
+  :root {
+    --bg: #0a0e14;
+    --surface: #111820;
+    --border: #1e2a38;
+    --ink-50: #e0e6ed;
+    --ink-100: #a0aab6;
+    --ink-200: #6b7a8a;
+    --cy: #22d3ee;
+    --cy-dim: rgba(34,211,238,0.08);
+    --cy-border: rgba(34,211,238,0.2);
+    --red: #f87171;
+    --yellow: #fbbf24;
+    --green: #34d399;
+    --red-dim: rgba(248,113,113,0.1);
+    --yellow-dim: rgba(251,191,36,0.1);
+    --green-dim: rgba(52,211,153,0.1);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Inter', -apple-system, system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--ink-50);
+    line-height: 1.6;
+    padding: 3rem 1.5rem;
+    max-width: 960px;
+    margin: 0 auto;
+  }
+  h1 {
+    font-size: 1.8rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin-bottom: 0.5rem;
+  }
+  h1 span { color: var(--cy); }
+  .subtitle {
+    color: var(--ink-100);
+    font-size: 0.9rem;
+    margin-bottom: 3rem;
+    font-family: 'SF Mono', 'Fira Code', monospace;
+  }
+
+  section {
+    margin-bottom: 3rem;
+  }
+  section > h2 {
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    color: var(--cy);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0.5rem;
+    margin-bottom: 1.2rem;
+  }
+
+  .decisions {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+  }
+  .decision {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1rem;
+    position: relative;
+  }
+  .decision .num {
+    position: absolute;
+    top: 0.6rem;
+    right: 0.75rem;
+    font-family: 'SF Mono', monospace;
+    font-size: 0.65rem;
+    color: var(--ink-200);
+  }
+  .decision .label {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--ink-200);
+    margin-bottom: 0.3rem;
+  }
+  .decision .value {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--ink-50);
+    line-height: 1.3;
+  }
+  .decision.key {
+    border-color: var(--cy-border);
+    background: var(--cy-dim);
+  }
+  .decision.key .value { color: var(--cy); }
+
+  .dev-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+  }
+  .dev-table th {
+    text-align: left;
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--ink-200);
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .dev-table td {
+    padding: 0.65rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  .dev-table tr:last-child td { border-bottom: none; }
+  .sev {
+    display: inline-block;
+    font-size: 0.65rem;
+    font-weight: 700;
+    font-family: 'SF Mono', monospace;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 0.15rem 0.5rem;
+    border-radius: 2px;
+  }
+  .sev.critical { background: var(--red-dim); color: var(--red); }
+  .sev.medium { background: var(--yellow-dim); color: var(--yellow); }
+  .sev.ok { background: var(--green-dim); color: var(--green); }
+
+  .module {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    margin-bottom: 1rem;
+    overflow: hidden;
+  }
+  .module-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .module-header h3 {
+    font-size: 1rem;
+    font-weight: 700;
+  }
+  .module-header .tag {
+    font-size: 0.6rem;
+    font-family: 'SF Mono', monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    padding: 0.2rem 0.6rem;
+    border-radius: 2px;
+  }
+  .tag.rewrite { background: var(--red-dim); color: var(--red); }
+  .tag.enhance { background: var(--yellow-dim); color: var(--yellow); }
+  .tag.minor { background: var(--green-dim); color: var(--green); }
+
+  .module-body { padding: 1rem; }
+  .module-body h4 {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--cy);
+    margin: 1rem 0 0.5rem 0;
+  }
+  .module-body h4:first-child { margin-top: 0; }
+  .module-body p, .module-body li {
+    font-size: 0.85rem;
+    color: var(--ink-100);
+    line-height: 1.5;
+  }
+  .module-body ul {
+    list-style: none;
+    padding: 0;
+  }
+  .module-body li {
+    padding: 0.25rem 0 0.25rem 1.2rem;
+    position: relative;
+  }
+  .module-body li::before {
+    content: '>';
+    position: absolute;
+    left: 0;
+    color: var(--ink-200);
+    font-family: 'SF Mono', monospace;
+    font-size: 0.75rem;
+  }
+
+  .flow {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    margin: 1rem 0;
+    flex-wrap: wrap;
+  }
+  .flow-step {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 0.6rem 1rem;
+    text-align: center;
+    flex: 1;
+    min-width: 140px;
+  }
+  .flow-step .step-num {
+    font-family: 'SF Mono', monospace;
+    font-size: 0.6rem;
+    color: var(--ink-200);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
+  .flow-step .step-label {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--ink-50);
+    margin-top: 0.15rem;
+  }
+  .flow-step .step-desc {
+    font-size: 0.7rem;
+    color: var(--ink-200);
+    margin-top: 0.15rem;
+  }
+  .flow-step.new {
+    border-color: var(--cy-border);
+    background: var(--cy-dim);
+  }
+  .flow-step.new .step-label { color: var(--cy); }
+  .flow-arrow {
+    font-family: 'SF Mono', monospace;
+    color: var(--ink-200);
+    font-size: 1.2rem;
+    padding: 0 0.3rem;
+    flex-shrink: 0;
+  }
+
+  .verdict-row {
+    display: flex;
+    gap: 0.75rem;
+    margin: 0.75rem 0;
+  }
+  .verdict-badge {
+    flex: 1;
+    padding: 0.5rem 0.75rem;
+    border-radius: 4px;
+    font-size: 0.8rem;
+    text-align: center;
+  }
+  .verdict-badge.r { background: var(--red-dim); color: var(--red); border: 1px solid rgba(248,113,113,0.2); }
+  .verdict-badge.y { background: var(--yellow-dim); color: var(--yellow); border: 1px solid rgba(251,191,36,0.2); }
+  .verdict-badge.g { background: var(--green-dim); color: var(--green); border: 1px solid rgba(52,211,153,0.2); }
+
+  .schema-block {
+    background: #080c10;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1rem;
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-size: 0.78rem;
+    color: var(--ink-100);
+    line-height: 1.6;
+    overflow-x: auto;
+    margin: 0.5rem 0;
+  }
+  .schema-block .kw { color: var(--cy); }
+  .schema-block .new-field { color: var(--green); }
+  .schema-block .comment { color: var(--ink-200); }
+
+  .file-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+  }
+  .file-group h4 {
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--ink-200);
+    margin-bottom: 0.5rem;
+  }
+  .file-item {
+    font-family: 'SF Mono', monospace;
+    font-size: 0.72rem;
+    color: var(--ink-100);
+    padding: 0.2rem 0;
+  }
+  .file-item .action {
+    font-size: 0.6rem;
+    margin-left: 0.5rem;
+    padding: 0.1rem 0.4rem;
+    border-radius: 2px;
+  }
+  .action.rewrite { background: var(--red-dim); color: var(--red); }
+  .action.modify { background: var(--yellow-dim); color: var(--yellow); }
+  .action.new { background: var(--cy-dim); color: var(--cy); }
+  .action.delete { color: var(--ink-200); text-decoration: line-through; }
+
+  .compare {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+    margin: 0.75rem 0;
+  }
+  .compare-col {
+    padding: 0.75rem 1rem;
+  }
+  .compare-col:first-child {
+    border-right: 1px solid var(--border);
+    background: rgba(248,113,113,0.03);
+  }
+  .compare-col:last-child {
+    background: rgba(52,211,153,0.03);
+  }
+  .compare-col .col-label {
+    font-size: 0.6rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    margin-bottom: 0.5rem;
+  }
+  .compare-col:first-child .col-label { color: var(--red); }
+  .compare-col:last-child .col-label { color: var(--green); }
+  .compare-col p {
+    font-size: 0.8rem;
+    color: var(--ink-100);
+    line-height: 1.5;
+  }
+
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 2rem 0;
+  }
+</style>
+</head>
+<body>
+
+<h1>技能对齐<span>修复</span></h1>
+<div class="subtitle">jobhunt 平台 // 2026-07-01 // 一次性全面修复</div>
+
+<!-- ==================== DECISIONS ==================== -->
+<section>
+  <h2>边界决定</h2>
+  <div class="decisions">
+    <div class="decision key">
+      <span class="num">#1</span>
+      <div class="label">范围</div>
+      <div class="value">profile-grill + job-scan + apply</div>
+    </div>
+    <div class="decision key">
+      <span class="num">#2</span>
+      <div class="label">UX 一致性</div>
+      <div class="value">统一风格 + 保留核心交互</div>
+    </div>
+    <div class="decision key">
+      <span class="num">#3</span>
+      <div class="label">Profile</div>
+      <div class="value">引导式对话优先，表单辅助</div>
+    </div>
+    <div class="decision key">
+      <span class="num">#4</span>
+      <div class="label">Apply</div>
+      <div class="value">策略预览 + HR 门控</div>
+    </div>
+    <div class="decision">
+      <span class="num">#5</span>
+      <div class="label">Scanner</div>
+      <div class="value">无需拆分模式</div>
+    </div>
+    <div class="decision key">
+      <span class="num">#6</span>
+      <div class="label">Apply 反馈</div>
+      <div class="value">新增 lessons 表</div>
+    </div>
+    <div class="decision">
+      <span class="num">#7</span>
+      <div class="label">通用化</div>
+      <div class="value">可配置化默认值</div>
+    </div>
+    <div class="decision">
+      <span class="num">#8</span>
+      <div class="label">手动 JD</div>
+      <div class="value">归属 Scanner 模块</div>
+    </div>
+    <div class="decision key">
+      <span class="num">#9</span>
+      <div class="label">Profile 数据</div>
+      <div class="value">结构化 + 叙事层</div>
+    </div>
+  </div>
+  <p style="font-size:0.75rem; color:var(--ink-200); font-family:'SF Mono',monospace;">
+    青色边框 = 驱动设计变更的关键决定
+  </p>
+</section>
+
+<!-- ==================== DEVIATIONS ==================== -->
+<section>
+  <h2>已识别的偏离点</h2>
+  <table class="dev-table">
+    <thead>
+      <tr><th>严重度</th><th>模块</th><th>偏离</th><th>修复方案</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="sev critical">严重</span></td>
+        <td>Profile</td>
+        <td>表单优先，无引导式对话</td>
+        <td>重写为对话优先 + 表单切换</td>
+      </tr>
+      <tr>
+        <td><span class="sev critical">严重</span></td>
+        <td>Apply</td>
+        <td>生成 prompt 缺失所有核心规则（技能验证、反 AI 写作、lagom 语气、模板）</td>
+        <td>用 lessons 系统强化 prompt</td>
+      </tr>
+      <tr>
+        <td><span class="sev critical">严重</span></td>
+        <td>Apply</td>
+        <td>无策略预览，无 HR 门控</td>
+        <td>新增 3 步流程：策略 &rarr; 生成+审查 &rarr; 导出</td>
+      </tr>
+      <tr>
+        <td><span class="sev critical">严重</span></td>
+        <td>Profile</td>
+        <td>无叙事层 — Apply 只能从干巴巴的结构化数据生成</td>
+        <td>在 Profile 模型中新增 narrative 字段</td>
+      </tr>
+      <tr>
+        <td><span class="sev medium">中等</span></td>
+        <td>Apply</td>
+        <td>无反馈学习机制（lessons.md 的对应物）</td>
+        <td>新增 lessons 表 + 内置规则种子</td>
+      </tr>
+      <tr>
+        <td><span class="sev medium">中等</span></td>
+        <td>Scanner</td>
+        <td>瑞典语检测硬编码，不可配置</td>
+        <td>提取到数据库驱动的评分规则</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<hr>
+
+<!-- ==================== PROFILE ==================== -->
+<section>
+  <h2>模块一：Profile</h2>
+  <div class="module">
+    <div class="module-header">
+      <h3>ProfilePage</h3>
+      <span class="tag rewrite">全面重写</span>
+    </div>
+    <div class="module-body">
+      <div class="compare">
+        <div class="compare-col">
+          <div class="col-label">当前</div>
+          <p>静态表单（基本信息、经历、技能）+ 侧边小聊天窗口。LLM 被动回答，不主动引导。</p>
+        </div>
+        <div class="compare-col">
+          <div class="col-label">目标</div>
+          <p>全屏引导式对话。LLM 驱动 4 阶段面试（宏观 &rarr; 深挖 &rarr; 交叉验证 &rarr; 方向分析）。表单作为辅助视图供手动微调。</p>
+        </div>
+      </div>
+
+      <h4>引导式对话阶段</h4>
+      <div class="flow">
+        <div class="flow-step new">
+          <div class="step-num">阶段 1</div>
+          <div class="step-label">宏观画像</div>
+          <div class="step-desc">角色、经验、地域、目标</div>
+        </div>
+        <div class="flow-arrow">&rarr;</div>
+        <div class="flow-step new">
+          <div class="step-num">阶段 2</div>
+          <div class="step-label">经历深挖</div>
+          <div class="step-desc">每段经历 7 维度拷问</div>
+        </div>
+        <div class="flow-arrow">&rarr;</div>
+        <div class="flow-step new">
+          <div class="step-num">阶段 3</div>
+          <div class="step-label">交叉验证</div>
+          <div class="step-desc">全局一致性审计</div>
+        </div>
+        <div class="flow-arrow">&rarr;</div>
+        <div class="flow-step new">
+          <div class="step-num">阶段 4</div>
+          <div class="step-label">方向分析</div>
+          <div class="step-desc">职业方向输出</div>
+        </div>
+      </div>
+
+      <h4>数据模型：叙事层（新增）</h4>
+      <div class="schema-block">
+<span class="kw">class</span> Narrative:<br>
+&nbsp;&nbsp;<span class="new-field">career_story</span>: str <span class="comment">  # 经过验证的职业叙事</span><br>
+&nbsp;&nbsp;<span class="new-field">validated_claims</span>: list <span class="comment"># 面试验证过的 claim</span><br>
+&nbsp;&nbsp;<span class="new-field">skill_depths</span>: dict <span class="comment">    # 技能名 -> 深度描述</span><br>
+&nbsp;&nbsp;<span class="new-field">career_direction</span>: str<br>
+&nbsp;&nbsp;<span class="new-field">interview_phase</span>: str <span class="comment">  # not_started|macro|deep_dive|cross_validation|direction|complete</span>
+      </div>
+
+      <h4>后端 API</h4>
+      <ul>
+        <li><code>POST /api/profile/chat</code> — 有状态引导面试，返回 reply + profile_updates</li>
+        <li>系统 prompt 嵌入阶段规则 + 当前 profile + 转换条件</li>
+        <li>每次对话后自动提取并合并结构化数据到 Profile</li>
+        <li>SSE 流式输出回复文本</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== APPLY ==================== -->
+<section>
+  <h2>模块二：Apply</h2>
+  <div class="module">
+    <div class="module-header">
+      <h3>ApplyPage</h3>
+      <span class="tag rewrite">全面重写</span>
+    </div>
+    <div class="module-body">
+
+      <div class="compare">
+        <div class="compare-col">
+          <div class="col-label">当前</div>
+          <p>点击"生成" &rarr; 直接看 LaTeX。无质量检查、无策略、通用 prompt。</p>
+        </div>
+        <div class="compare-col">
+          <div class="col-label">目标</div>
+          <p>3 步流程：策略预览、强化生成 + HR 门控审查、导出。lessons 系统持续改进。</p>
+        </div>
+      </div>
+
+      <h4>新 3 步流程</h4>
+      <div class="flow">
+        <div class="flow-step new">
+          <div class="step-num">步骤 1</div>
+          <div class="step-label">策略预览</div>
+          <div class="step-desc">审阅并确认方案</div>
+        </div>
+        <div class="flow-arrow">&rarr;</div>
+        <div class="flow-step new">
+          <div class="step-num">步骤 2</div>
+          <div class="step-label">生成 + HR 门控</div>
+          <div class="step-desc">生成后质量审查</div>
+        </div>
+        <div class="flow-arrow">&rarr;</div>
+        <div class="flow-step">
+          <div class="step-num">步骤 3</div>
+          <div class="step-label">导出</div>
+          <div class="step-desc">PDF 输出（已有）</div>
+        </div>
+      </div>
+
+      <h4>策略预览（新增）</h4>
+      <ul>
+        <li>LLM 分析 JD + Profile，输出：要强调的技能、要突出的经历、定位、待补的短板</li>
+        <li>用户可在确认前编辑策略</li>
+        <li>确认后的策略存入 <code>applications.strategy</code> JSON 列</li>
+        <li>作为指令注入生成 prompt</li>
+      </ul>
+
+      <h4>HR 门控审查（新增）</h4>
+      <div class="verdict-row">
+        <div class="verdict-badge r">&#x1f534; 红灯 — 必须修复才能导出</div>
+        <div class="verdict-badge y">&#x1f7e1; 黄灯 — 用户自行判断</div>
+        <div class="verdict-badge g">&#x1f7e2; 绿灯 — 可以导出</div>
+      </div>
+      <ul>
+        <li>检查维度：技能验证、ATS 合规、反 AI 写作、语气、页数限制</li>
+        <li>每个问题旁有"存为规则"按钮，可保存到 lessons 表</li>
+        <li>审查结果存入 <code>documents.hr_review</code> JSON 列</li>
+      </ul>
+
+      <h4>生成 prompt 强化</h4>
+      <ul>
+        <li>注入叙事层（career_story、validated_claims、skill_depths）到 prompt 上下文</li>
+        <li>注入所有已启用的 lessons 作为编号规则</li>
+        <li>固定 LaTeX 模板结构（LLM 只填内容，不决定版式）</li>
+        <li>反 AI 写作：禁用 leveraged、spearheaded、synergy、破折号</li>
+        <li>lagom 语气：朴素、用事实和数字，不用形容词</li>
+        <li>技能验证：只允许 profile 中明确列出的技能</li>
+      </ul>
+
+      <h4>Lessons 表（新增）</h4>
+      <div class="schema-block">
+<span class="kw">CREATE TABLE</span> lessons (<br>
+&nbsp;&nbsp;id <span class="kw">INTEGER PRIMARY KEY</span>,<br>
+&nbsp;&nbsp;<span class="new-field">scope</span> TEXT, <span class="comment">-- 'apply' | 'resume' | 'cover_letter'</span><br>
+&nbsp;&nbsp;<span class="new-field">rule</span> TEXT, <span class="comment"> -- "禁止使用破折号"</span><br>
+&nbsp;&nbsp;<span class="new-field">source</span> TEXT, <span class="comment">-- 'user' | 'hr_gate' | 'builtin'</span><br>
+&nbsp;&nbsp;enabled INTEGER <span class="kw">DEFAULT</span> 1<br>
+);
+      </div>
+      <ul>
+        <li>内置种子：反 AI 词汇、破折号禁令、lagom 语气、技能验证、一页限制</li>
+        <li>用户可手动添加，或从 HR 门控问题"存为规则"</li>
+        <li>侧边栏面板在 Apply 所有步骤中可见</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== SCANNER ==================== -->
+<section>
+  <h2>模块三：Scanner</h2>
+  <div class="module">
+    <div class="module-header">
+      <h3>Scanner</h3>
+      <span class="tag minor">小幅调整</span>
+    </div>
+    <div class="module-body">
+      <p style="margin-bottom:0.75rem;">核心流程已对齐。唯一改动：把硬编码的瑞典语门控提取为可配置的数据库规则。</p>
+      <h4>门控可配置化</h4>
+      <div class="compare">
+        <div class="compare-col">
+          <div class="col-label">当前</div>
+          <p>瑞典语标记词和正则硬编码在 <code>gates.py</code> 中。不改代码无法禁用或修改。</p>
+        </div>
+        <div class="compare-col">
+          <div class="col-label">目标</div>
+          <p>两条内置评分规则存入数据库：<code>swedish_full_text</code> 和 <code>swedish_hard_requirement</code>。配置含标记词/正则。用户可在评分规则 UI 中开关。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<hr>
+
+<!-- ==================== FILES ==================== -->
+<section>
+  <h2>文件变更清单</h2>
+  <div class="file-grid">
+    <div class="file-group">
+      <h4>后端 (Python)</h4>
+      <div class="file-item">db/schema.sql <span class="action modify">修改</span></div>
+      <div class="file-item">core/profile.py <span class="action modify">修改</span></div>
+      <div class="file-item">api/profile.py <span class="action rewrite">重写</span></div>
+      <div class="file-item">core/generator.py <span class="action rewrite">重写</span></div>
+      <div class="file-item">core/apply.py <span class="action modify">修改</span></div>
+      <div class="file-item">api/apply.py <span class="action modify">修改</span></div>
+      <div class="file-item">core/gates.py <span class="action modify">修改</span></div>
+      <div class="file-item">core/scoring_rules.py <span class="action modify">修改</span></div>
+      <div class="file-item">core/lessons.py <span class="action new">新增</span></div>
+      <div class="file-item">api/scanner.py <span class="action modify">修改</span></div>
+    </div>
+    <div class="file-group">
+      <h4>前端 (React/TSX)</h4>
+      <div class="file-item">pages/ProfilePage.tsx <span class="action rewrite">重写</span></div>
+      <div class="file-item">components/LLMChat.tsx <span class="action delete">删除</span></div>
+      <div class="file-item">pages/ApplyPage.tsx <span class="action rewrite">重写</span></div>
+      <div class="file-item">components/JobDetail.tsx <span class="action modify">修改</span></div>
+      <div class="file-item">components/LessonsPanel.tsx <span class="action new">新增</span></div>
+      <h4 style="margin-top:1.2rem;">无需改动</h4>
+      <div class="file-item" style="color:var(--ink-200);">pages/ScannerPage.tsx</div>
+      <div class="file-item" style="color:var(--ink-200);">components/SearchConfig.tsx</div>
+      <div class="file-item" style="color:var(--ink-200);">components/ScoringRules.tsx</div>
+      <div class="file-item" style="color:var(--ink-200);">core/fetcher.py</div>
+      <div class="file-item" style="color:var(--ink-200);">core/scanner_service.py</div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== OUT OF SCOPE ==================== -->
+<section>
+  <h2>不在范围内</h2>
+  <ul style="font-size:0.8rem; color:var(--ink-200); list-style:none; padding:0;">
+    <li style="padding:0.2rem 0;">&#x2715; interview-prep 集成</li>
+    <li style="padding:0.2rem 0;">&#x2715; 多地区 API 支持</li>
+    <li style="padding:0.2rem 0;">&#x2715; 多用户 / 协作</li>
+    <li style="padding:0.2rem 0;">&#x2715; 移动端适配</li>
+    <li style="padding:0.2rem 0;">&#x2715; LaTeX 模板编辑器 UI</li>
+  </ul>
+</section>
+
+<div style="text-align:center; color:var(--ink-200); font-size:0.7rem; font-family:'SF Mono',monospace; padding:2rem 0 1rem;">
+  spec: docs/superpowers/specs/2026-07-01-skill-alignment-repair-design.md
+</div>
+
+</body>
+</html>

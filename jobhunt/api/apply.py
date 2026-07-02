@@ -12,6 +12,7 @@ from jobhunt.core.generator import (
     stream_cover_letter, stream_resume, _clean_latex,
 )
 from jobhunt.core.lessons import LessonsService
+from jobhunt.api.errors import llm_not_configured
 from jobhunt.llm import get_provider
 
 router = APIRouter(prefix="/apply", tags=["apply"])
@@ -55,6 +56,15 @@ def get_application(request: Request, app_id: int):
     return {**app, "documents": docs}
 
 
+@router.delete("/applications/{app_id}")
+def delete_application(request: Request, app_id: int):
+    svc = _get_app_svc(request)
+    if not svc.get_application(app_id):
+        return JSONResponse(status_code=404, content={"error": "Application not found"})
+    svc.delete_application(app_id)
+    return {"ok": True}
+
+
 @router.put("/applications/{app_id}/status")
 def update_app_status(request: Request, app_id: int, body: dict):
     svc = _get_app_svc(request)
@@ -94,8 +104,8 @@ async def generate_document(request: Request, app_id: int, doc_type: str, body: 
 
     try:
         llm = get_provider(request.app.state.config)
-    except Exception:
-        return JSONResponse(status_code=500, content={"error": "LLM not configured"})
+    except ValueError:
+        return llm_not_configured()
 
     lessons_svc = LessonsService(request.app.state.db)
     scope = doc_type if doc_type in ("resume", "cover_letter") else None
@@ -146,8 +156,8 @@ async def generate_strategy(request: Request, app_id: int):
 
     try:
         llm = get_provider(request.app.state.config)
-    except Exception:
-        return JSONResponse(status_code=500, content={"error": "LLM not configured"})
+    except ValueError:
+        return llm_not_configured()
 
     lessons = LessonsService(request.app.state.db).get_enabled_rules(scope="apply")
     strategy = await svc.generate_strategy(app_id, profile, job, llm, lessons=lessons)
@@ -179,8 +189,8 @@ async def hr_review(request: Request, app_id: int, doc_id: int):
 
     try:
         llm = get_provider(request.app.state.config)
-    except Exception:
-        return JSONResponse(status_code=500, content={"error": "LLM not configured"})
+    except ValueError:
+        return llm_not_configured()
 
     lessons_svc = LessonsService(request.app.state.db)
     lessons = lessons_svc.get_enabled_rules()

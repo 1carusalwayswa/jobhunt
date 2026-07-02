@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
+from jobhunt.api.errors import llm_not_configured as _llm_not_configured
 from jobhunt.core.fetcher import FetcherService
 from jobhunt.core.scanner import JobService
 from jobhunt.core.scanner_service import ScannerService
@@ -69,15 +70,20 @@ def update_job_status(request: Request, job_id: int, body: dict):
 
 @router.post("/scanner/scan")
 async def manual_scan(request: Request, body: dict):
+    title = (body.get("title") or "").strip()
+    jd_text = (body.get("jd_text") or "").strip()
+    if not title or not jd_text:
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=400, content={"error": "title and jd_text are required"})
     svc = _scanner_svc(request)
     try:
         llm = get_provider(request.app.state.config)
     except Exception:
         llm = None
     result = await svc.scan_manual(
-        title=body["title"], company=body["company"],
+        title=title, company=body.get("company", ""),
         location=body.get("location", ""),
-        jd_text=body["jd_text"], llm=llm,
+        jd_text=jd_text, llm=llm,
     )
     return result
 
@@ -85,7 +91,10 @@ async def manual_scan(request: Request, body: dict):
 @router.post("/scanner/rescore/{job_id}")
 async def rescore_job(request: Request, job_id: int):
     svc = _scanner_svc(request)
-    llm = get_provider(request.app.state.config)
+    try:
+        llm = get_provider(request.app.state.config)
+    except ValueError:
+        return _llm_not_configured()
     result = await svc.rescore_job(job_id, llm)
     if result is None:
         from fastapi.responses import JSONResponse
@@ -104,9 +113,8 @@ async def rescore_unscored(request: Request):
         return {"rescored": 0, "message": "No unscored jobs"}
     try:
         llm = get_provider(request.app.state.config)
-    except Exception:
-        from fastapi.responses import JSONResponse
-        return JSONResponse(status_code=500, content={"error": "No LLM configured"})
+    except ValueError:
+        return _llm_not_configured()
     svc = _scanner_svc(request)
     results = []
     for row in unscored:
@@ -214,7 +222,10 @@ async def suggest_lanes(request: Request):
     if not profile or not profile.skills:
         from fastapi.responses import JSONResponse
         return JSONResponse(status_code=400, content={"error": "Profile with skills required"})
-    llm = get_provider(request.app.state.config)
+    try:
+        llm = get_provider(request.app.state.config)
+    except ValueError:
+        return _llm_not_configured()
     fetcher = _fetcher_svc(request)
     lanes = await fetcher.suggest_lanes(profile, llm)
     return lanes

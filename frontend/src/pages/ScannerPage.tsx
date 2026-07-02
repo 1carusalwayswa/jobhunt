@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch, apiPut, apiPost } from "../api/client";
 import SearchConfig from "../components/SearchConfig";
@@ -43,15 +44,32 @@ export default function ScannerPage() {
   const [showScanForm, setShowScanForm] = useState(false);
   const [scanForm, setScanForm] = useState({ title: "", company: "", location: "", jd_text: "" });
 
+  const [sortBy, setSortBy] = useState<"fetched_at" | "score">("fetched_at");
+
   const { data: jobsData, isLoading } = useQuery<{ jobs: Job[]; total: number }>({
-    queryKey: ["jobs", statusFilter],
-    queryFn: () => apiFetch(`/jobs${statusFilter !== "all" ? `?status=${statusFilter}` : ""}`),
+    queryKey: ["jobs", statusFilter, sortBy],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (statusFilter !== "all") params.set("status", statusFilter);
+      if (sortBy !== "fetched_at") params.set("sort_by", sortBy);
+      const qs = params.toString();
+      return apiFetch(`/jobs${qs ? `?${qs}` : ""}`);
+    },
   });
 
   const { data: scanStatus } = useQuery<ScannerStatus>({
     queryKey: ["scanner-status"],
     queryFn: () => apiFetch("/scanner/status"),
   });
+
+  const { data: settingsData } = useQuery<{ llm: { provider: string; api_key: string | null } }>({
+    queryKey: ["settings"],
+    queryFn: () => apiFetch("/settings"),
+  });
+  const llmMissing =
+    settingsData != null &&
+    ["claude", "openai"].includes(settingsData.llm.provider) &&
+    !settingsData.llm.api_key;
 
   const updateStatus = useMutation({
     mutationFn: ({ id, status }: { id: number; status: string }) =>
@@ -84,13 +102,17 @@ export default function ScannerPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
   });
 
+  const rescoreUnscored = useMutation({
+    mutationFn: () => apiPost<{ rescored: number }>("/scanner/rescore-unscored", {}),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
+  });
+
   const [minScore, setMinScore] = useState(0);
 
   const jobs = (jobsData?.jobs ?? []).filter((j) => {
     if (minScore <= 0) return true;
     const s = j.latest_score;
-    if (!s) return true; // show unscored
-    if (s.gated_by) return false;
+    if (!s || s.gated_by) return false;
     return s.score >= minScore;
   });
 
@@ -119,6 +141,24 @@ export default function ScannerPage() {
             {fetchNow.isSuccess && (
               <span className="text-xs font-mono text-emerald-400">
                 +{(fetchNow.data as { new: number }).new} new
+              </span>
+            )}
+            <button
+              onClick={() => rescoreUnscored.mutate()}
+              disabled={rescoreUnscored.isPending}
+              className="text-xs text-cy hover:text-cyan-300 font-mono transition-colors"
+              title="LLM-score up to 50 unscored jobs"
+            >
+              {rescoreUnscored.isPending ? "Scoring..." : "Score Unscored"}
+            </button>
+            {rescoreUnscored.isSuccess && (
+              <span className="text-xs font-mono text-emerald-400">
+                +{rescoreUnscored.data.rescored} scored
+              </span>
+            )}
+            {rescoreUnscored.isError && (
+              <span className="text-xs font-mono text-red-400">
+                {(rescoreUnscored.error as Error).message}
               </span>
             )}
             <button
@@ -154,6 +194,17 @@ export default function ScannerPage() {
             </button>
           </div>
         </div>
+
+        {llmMissing && (
+          <div className="card p-3 flex items-center justify-between text-xs font-mono">
+            <span className="text-amber-400">
+              LLM not configured — new jobs will score 0 (gate rules only).
+            </span>
+            <Link to="/settings" className="text-cy hover:text-cyan-300 transition-colors">
+              Configure in Settings →
+            </Link>
+          </div>
+        )}
 
         {showScanForm && (
           <div className="card p-4 space-y-3">
@@ -223,6 +274,18 @@ export default function ScannerPage() {
               {v === 0 ? "All" : `${v}+`}
             </button>
           ))}
+          <span className="ml-4">Sort:</span>
+          {([["fetched_at", "Newest"], ["score", "Score"]] as const).map(([v, label]) => (
+            <button
+              key={v}
+              onClick={() => setSortBy(v)}
+              className={`px-2 py-0.5 rounded-sm transition-colors ${
+                sortBy === v ? "bg-cy-dim text-cy border border-cy-active" : "hover:text-ink-50"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
           <span className="ml-auto text-ink-100">{jobs.length} / {jobsData?.total ?? 0}</span>
         </div>
 
@@ -246,9 +309,9 @@ export default function ScannerPage() {
             </thead>
             <tbody>
               {jobs.map((job) => {
-                const score = job.latest_score?.score ?? 0;
+                const score = job.latest_score?.score;
                 const gated = !!job.latest_score?.gated_by;
-                const scoreColor = gated ? "#f87171" : score >= 70 ? "#34d399" : score >= 40 ? "#fbbf24" : "#4a5568";
+                const scoreColor = gated ? "#f87171" : (score ?? 0) >= 70 ? "#34d399" : (score ?? 0) >= 40 ? "#fbbf24" : "#4a5568";
                 return (
                   <tr
                     key={job.id}
@@ -260,9 +323,9 @@ export default function ScannerPage() {
                     <td className="py-3 w-24">
                       <div className="flex items-center gap-2">
                         <div className="w-8 text-right font-mono text-xs font-medium" style={{ color: scoreColor }}>
-                          {gated ? "G" : score}
+                          {gated ? "G" : score ?? "–"}
                         </div>
-                        {!gated && (
+                        {!gated && score != null && (
                           <div className="flex-1 h-0.5 bg-ink-300 rounded-sm overflow-hidden">
                             <div className="h-full rounded-sm transition-all" style={{ width: `${score}%`, backgroundColor: scoreColor }} />
                           </div>
@@ -280,7 +343,7 @@ export default function ScannerPage() {
                         job.status === "applied" ? "text-cy" :
                         job.status === "ignored" ? "text-ink-200" : "text-ink-100"
                       }`}>{job.status}</span>
-                      {job.maybe_applied && (
+                      {!!job.maybe_applied && (
                         <span className="ml-1 text-[9px] text-amber-400 font-mono" title="Maybe Applied">MA</span>
                       )}
                     </td>

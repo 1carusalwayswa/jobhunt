@@ -1,6 +1,23 @@
 import { useState } from "react";
 
+export interface JdAnalysis {
+  company?: string;
+  role?: string;
+  seniority?: string;
+  must_have_skills?: string[];
+  nice_to_have_skills?: string[];
+  key_themes?: string[];
+}
+
+export interface ProfileHook {
+  jd_requirement: string;
+  profile_evidence: string;
+  strength?: "strong" | "medium" | "weak";
+}
+
 export interface Strategy {
+  jd_analysis?: JdAnalysis;
+  profile_hooks?: ProfileHook[];
   resume_strategy: {
     skills_to_emphasize: string[];
     experiences_to_highlight: Array<{ index: number; reason: string }>;

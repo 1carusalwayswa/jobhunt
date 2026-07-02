@@ -57,7 +57,8 @@ class TestProfileImport:
             )
         assert resp.status_code != 404, "Import route must exist"
         assert resp.status_code != 405, "Import route must accept POST"
-        assert resp.status_code in (200, 422, 500)
+        # 400 = LLM not configured (test env has no API key)
+        assert resp.status_code in (200, 400, 422)
 
 
 # ---------------------------------------------------------------------------

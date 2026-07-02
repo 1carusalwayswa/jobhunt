@@ -8,7 +8,17 @@ export async function apiFetch<T>(
     headers: { "Content-Type": "application/json" },
     ...options,
   });
-  if (!resp.ok) throw new Error(`API error: ${resp.status}`);
+  if (!resp.ok) {
+    let message = `API error: ${resp.status}`;
+    try {
+      const data = await resp.json();
+      if (typeof data?.error === "string") message = data.error;
+      else if (typeof data?.detail === "string") message = data.detail;
+    } catch {
+      // non-JSON error body — keep the status message
+    }
+    throw new Error(message);
+  }
   return resp.json();
 }
 

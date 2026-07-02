@@ -41,6 +41,10 @@ class ApplicationService:
             "ORDER BY a.created_at DESC"
         )
 
+    def delete_application(self, app_id: int) -> None:
+        self._db.execute("DELETE FROM documents WHERE application_id = ?", (app_id,))
+        self._db.execute("DELETE FROM applications WHERE id = ?", (app_id,))
+
     def update_status(self, app_id: int, status: str) -> None:
         self._db.execute(
             "UPDATE applications SET status = ?, updated_at = datetime('now') WHERE id = ?",
@@ -110,9 +114,23 @@ class ApplicationService:
 - Never claim facts absent from the profile — citizenship, work permits, certifications,
   availability, or any other biographical detail. If the profile does not state it, do not assert it.
 - Base every selling point on evidence present in the profile.
+- Read the JD prose, not just headings: skills followed by softeners like "experience or
+  interest in these areas is a good foundation" are nice-to-have, not must-have.
+- Every profile_evidence must point to a concrete experience, project, or skill from the profile.
 
 Respond with VALID JSON only:
 {{
+  "jd_analysis": {{
+    "company": "company name",
+    "role": "role title",
+    "seniority": "junior|mid|senior|lead",
+    "must_have_skills": ["skill1"],
+    "nice_to_have_skills": ["skill2"],
+    "key_themes": ["culture/mission keywords, team style"]
+  }},
+  "profile_hooks": [
+    {{"jd_requirement": "what the JD asks for", "profile_evidence": "matching experience/skill from the profile", "strength": "strong|medium|weak"}}
+  ],
   "resume_strategy": {{
     "skills_to_emphasize": ["skill1", "skill2"],
     "experiences_to_highlight": [{{"index": 0, "reason": "why this experience matters"}}],

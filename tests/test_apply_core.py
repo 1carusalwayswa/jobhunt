@@ -53,6 +53,19 @@ def test_list_documents(app_svc):
     assert len(docs) == 2
 
 
+def test_delete_application(app_svc):
+    app = app_svc.create_application(job_id=1)
+    other = app_svc.create_application(job_id=1)
+    app_svc.save_document(app["id"], "resume", "latex1")
+    app_svc.save_document(app["id"], "cover_letter", "latex2")
+
+    app_svc.delete_application(app["id"])
+
+    assert app_svc.get_application(app["id"]) is None
+    assert app_svc.list_documents(app["id"]) == []
+    assert app_svc.get_application(other["id"]) is not None
+
+
 def test_update_application_status(app_svc):
     app = app_svc.create_application(job_id=1)
     app_svc.update_status(app["id"], "submitted")

@@ -6,6 +6,7 @@ interface Settings {
   llm: {
     provider: string;
     api_key: string | null;
+    claude_url: string | null;
     ollama_url: string | null;
     models: { scoring: string | null; generation: string | null };
   };
@@ -27,7 +28,9 @@ export default function SettingsPage() {
 
   const [provider, setProvider] = useState("");
   const [apiKey, setApiKey] = useState("");
-  const [testResult, setTestResult] = useState<boolean | null>(null);
+  const [claudeUrl, setClaudeUrl] = useState("");
+  const [ollamaUrl, setOllamaUrl] = useState("");
+  const [testResult, setTestResult] = useState<{ connected: boolean; error?: string } | null>(null);
 
   const save = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiPut("/settings", body),
@@ -74,6 +77,39 @@ export default function SettingsPage() {
           </div>
         )}
 
+        {activeProvider === "claude" && (
+          <div>
+            <label className="block text-[11px] font-mono text-ink-200 mb-1 uppercase tracking-wider">
+              Claude API URL
+            </label>
+            <input
+              type="text"
+              value={claudeUrl}
+              onChange={(e) => setClaudeUrl(e.target.value)}
+              placeholder={settings.llm.claude_url || "Default (api.anthropic.com)"}
+              className="input-field"
+            />
+            <p className="text-[11px] text-ink-200 mt-1 font-mono">
+              Optional. For the local proxy (Claude Max, no API key): http://localhost:8900 with API key "proxy"
+            </p>
+          </div>
+        )}
+
+        {activeProvider === "ollama" && (
+          <div>
+            <label className="block text-[11px] font-mono text-ink-200 mb-1 uppercase tracking-wider">
+              Ollama URL
+            </label>
+            <input
+              type="text"
+              value={ollamaUrl}
+              onChange={(e) => setOllamaUrl(e.target.value)}
+              placeholder={settings.llm.ollama_url || "http://localhost:11434"}
+              className="input-field"
+            />
+          </div>
+        )}
+
         <div className="flex gap-3 items-center">
           <button
             onClick={() => {
@@ -81,6 +117,8 @@ export default function SettingsPage() {
                 llm: {
                   provider: activeProvider,
                   ...(apiKey ? { api_key: apiKey } : {}),
+                  ...(claudeUrl.trim() ? { claude_url: claudeUrl.trim() } : {}),
+                  ...(ollamaUrl.trim() ? { ollama_url: ollamaUrl.trim() } : {}),
                 },
               });
             }}
@@ -91,11 +129,15 @@ export default function SettingsPage() {
           <button
             onClick={async () => {
               setTestResult(null);
-              const res = await apiPost<{ connected: boolean }>(
-                "/settings/test-connection",
-                {}
-              );
-              setTestResult(res.connected);
+              try {
+                const res = await apiPost<{ connected: boolean; error?: string }>(
+                  "/settings/test-connection",
+                  {}
+                );
+                setTestResult(res);
+              } catch (e) {
+                setTestResult({ connected: false, error: (e as Error).message });
+              }
             }}
             className="btn-ghost"
           >
@@ -104,10 +146,10 @@ export default function SettingsPage() {
           {testResult !== null && (
             <span
               className={`text-sm font-mono font-medium ${
-                testResult ? "text-emerald-400" : "text-red-400"
+                testResult.connected ? "text-emerald-400" : "text-red-400"
               }`}
             >
-              {testResult ? "Connected" : "Failed"}
+              {testResult.connected ? "Connected" : testResult.error || "Failed"}
             </span>
           )}
         </div>

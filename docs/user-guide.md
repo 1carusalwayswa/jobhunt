@@ -7,13 +7,12 @@
 ### 安装
 
 ```bash
-# 从源码安装
+# 从源码安装(仓库已包含前端构建产物,无需 Node.js)
 cd ~/Projects/jobhunt
 pip install -e .
-
-# 安装前端依赖并构建
-cd frontend && npm install && npm run build && cd ..
 ```
+
+> 仅当要改前端代码时才需要 `cd frontend && npm install && npm run build`。
 
 ### 首次配置
 
@@ -158,28 +157,36 @@ brew install --cask mactex-no-gui
 
 选择 provider → 输入 API Key → 点 Save → 点 Test Connection 验证。
 
+选 Claude 时可填 **Claude API URL**(留空用官方 API;本地反代填 `http://localhost:8900`);选 Ollama 时可填 **Ollama URL**(默认 `http://localhost:11434`)。
+
 ---
 
 ## Claude Max 用户（无 API Key）
 
-如果你是 Claude Max 订阅用户，没有 API Key，可以使用内置的 **Claude Proxy**：
+如果你是 Claude Max 订阅用户，没有 API Key，可以使用内置的 **Claude Proxy**。
+
+**推荐：一键启动**（同时启动反代 :8900 和应用 :8580，首次运行自动写好配置）：
+
+```bash
+cd ~/Projects/jobhunt
+./scripts/start.sh
+```
+
+**手动方式**：分别启动反代和应用，然后在 Settings 页面配置：
 
 ```bash
 # 终端 1：启动反代
-cd ~/Projects/jobhunt
 python scripts/claude_proxy.py --port 8900
 
 # 终端 2：启动 JobHunt
 jobhunt serve
 ```
 
-然后在 Settings 页面配置：
-
 - **Provider:** Claude
 - **API Key:** `proxy`（任意非空字符串）
-- **Claude URL:**（在 config.toml 中设置）`http://localhost:8900`
+- **Claude API URL:** `http://localhost:8900`
 
-或直接编辑 `~/.jobhunt/config.toml`：
+等价于直接编辑 `~/.jobhunt/config.toml`：
 
 ```toml
 [llm]
@@ -188,7 +195,7 @@ api_key = "proxy"
 claude_url = "http://localhost:8900"
 ```
 
-反代通过 `claude -p` CLI 转发请求，无需 API Key。
+反代通过 `claude -p` CLI 转发请求，需已安装并登录 Claude Code CLI。
 
 ---
 
@@ -244,8 +251,8 @@ pytest tests/test_e2e_proxy.py -v -s
 
 ## 常见问题
 
-**Q: Scan 报 500 错误？**
-确认 LLM 配置正确：Settings 页面 → Test Connection。如果没有 API Key，先配置好 provider 或使用 Claude Proxy。无 LLM 时仍可扫描，但评分为 0（仅走 Gate 规则）。
+**Q: 提示 "LLM not configured"？**
+Settings 页面配置 provider 和 API Key（或 Claude Proxy），然后 Test Connection 验证。无 LLM 时仍可扫描和管理职位，但评分为 0（仅走 Gate 规则），Scanner 页顶部会显示提示横幅。
 
 **Q: PDF 导出失败？**
 需要安装 TeX：`brew install --cask mactex-no-gui`（macOS）或 `apt install texlive-latex-base`（Ubuntu）。

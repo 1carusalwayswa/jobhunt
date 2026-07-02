@@ -246,12 +246,12 @@ class TestFetch:
 class TestRescore:
     def test_rescore_not_found(self, client):
         r = client.post("/api/scanner/rescore/99999")
-        # Should return 404 or 500 (no LLM), not crash
-        assert r.status_code in (404, 500), f"Unexpected: {r.status_code}"
+        # Should return 404 or 400 (no LLM configured), not crash
+        assert r.status_code in (404, 400), f"Unexpected: {r.status_code}"
 
     def test_rescore_unscored_empty(self, client):
         r = client.post("/api/scanner/rescore-unscored")
-        assert r.status_code in (200, 500), f"Unexpected: {r.status_code}"
+        assert r.status_code in (200, 400), f"Unexpected: {r.status_code}"
         if r.status_code == 200:
             assert r.json()["rescored"] == 0
 

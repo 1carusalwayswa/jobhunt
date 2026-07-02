@@ -39,6 +39,14 @@ def test_save_and_get_strategy(app_svc):
 def test_generate_strategy(app_svc, sample_profile, sample_job):
     mock_llm = AsyncMock()
     mock_llm.complete.return_value = json.dumps({
+        "jd_analysis": {
+            "company": "ACME", "role": "Engineer", "seniority": "mid",
+            "must_have_skills": ["Python"], "nice_to_have_skills": ["Docker"],
+            "key_themes": ["backend"],
+        },
+        "profile_hooks": [
+            {"jd_requirement": "Python", "profile_evidence": "5 years at TechCo", "strength": "strong"},
+        ],
         "resume_strategy": {
             "skills_to_emphasize": ["Python"],
             "experiences_to_highlight": [{"index": 0, "reason": "Direct match"}],
@@ -58,10 +66,29 @@ def test_generate_strategy(app_svc, sample_profile, sample_job):
     )
     assert "resume_strategy" in result
     assert "cover_letter_strategy" in result
+    assert result["jd_analysis"]["must_have_skills"] == ["Python"]
+    assert result["profile_hooks"][0]["strength"] == "strong"
     assert app_svc.get_strategy(app["id"]) is None  # not auto-saved
 
     app_svc.save_strategy(app["id"], result)
     assert app_svc.get_strategy(app["id"]) is not None
+
+
+def test_strategy_prompt_requests_jd_analysis_and_hooks(app_svc, sample_profile, sample_job):
+    mock_llm = AsyncMock()
+    mock_llm.complete.return_value = json.dumps({
+        "resume_strategy": {}, "cover_letter_strategy": {},
+    })
+    import asyncio
+    app = app_svc.create_application(job_id=1)
+    asyncio.run(app_svc.generate_strategy(
+        app["id"], sample_profile, sample_job, mock_llm,
+    ))
+    prompt = mock_llm.complete.call_args.args[0][1].content
+    assert "jd_analysis" in prompt
+    assert "must_have_skills" in prompt
+    assert "profile_hooks" in prompt
+    assert "profile_evidence" in prompt
 
 
 def test_strategy_prompt_contains_anti_fabrication_and_lessons(app_svc, sample_profile, sample_job):

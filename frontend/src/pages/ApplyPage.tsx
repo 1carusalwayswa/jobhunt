@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { useLocation } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiFetch, apiPost, apiPut } from "../api/client";
+import { apiFetch, apiPost, apiPut, apiDelete } from "../api/client";
 import { apiStream } from "../api/sse";
 import LessonsPanel from "../components/LessonsPanel";
 import StrategyEditor, { Strategy } from "../components/StrategyEditor";
+import StrategyPreview from "../components/StrategyPreview";
 import HrReviewPanel, { HRReview } from "../components/HrReviewPanel";
 
 interface Document {
@@ -27,6 +29,20 @@ interface Application {
   documents?: Document[];
 }
 
+interface JobInfo {
+  id: number;
+  title: string;
+  company: string;
+  location: string;
+  jd_text: string;
+  latest_score: {
+    score: number;
+    rationale: string;
+    matched_skills: string;
+    gated_by: string | null;
+  } | null;
+}
+
 type FlowStep = "strategy" | "generate" | "export";
 
 function deriveStep(app: Application & { documents?: Document[] }): FlowStep {
@@ -40,8 +56,13 @@ function deriveStep(app: Application & { documents?: Document[] }): FlowStep {
 
 export default function ApplyPage() {
   const qc = useQueryClient();
-  const [selectedApp, setSelectedApp] = useState<number | null>(null);
+  const location = useLocation();
+  const [selectedApp, setSelectedApp] = useState<number | null>(
+    (location.state as { appId?: number } | null)?.appId ?? null
+  );
   const [showLessons, setShowLessons] = useState(false);
+  const [editingStrategy, setEditingStrategy] = useState(false);
+  const [showRecap, setShowRecap] = useState(false);
   const [editingDoc, setEditingDoc] = useState<{
     id: number;
     type: string;
@@ -61,6 +82,12 @@ export default function ApplyPage() {
     enabled: !!selectedApp,
   });
 
+  const { data: jobInfo } = useQuery<JobInfo>({
+    queryKey: ["job", appDetail?.job_id],
+    queryFn: () => apiFetch(`/jobs/${appDetail!.job_id}`),
+    enabled: !!appDetail,
+  });
+
   const generateStrategy = useMutation({
     mutationFn: (appId: number) =>
       apiPost<Strategy>(`/apply/applications/${appId}/strategy`, {}),
@@ -71,6 +98,7 @@ export default function ApplyPage() {
       apiPut(`/apply/applications/${appId}/strategy`, strategy),
     onSuccess: () => {
       generateStrategy.reset();
+      setEditingStrategy(false);
       qc.invalidateQueries({ queryKey: ["application", selectedApp] });
     },
   });
@@ -165,11 +193,32 @@ export default function ApplyPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["lessons"] }),
   });
 
+  const deleteApp = useMutation({
+    mutationFn: (appId: number) => apiDelete(`/apply/applications/${appId}`),
+    onSuccess: (_data, appId) => {
+      qc.invalidateQueries({ queryKey: ["applications"] });
+      if (selectedApp === appId) setSelectedApp(null);
+    },
+  });
+
   const handleSelectApp = (id: number) => {
     generateStrategy.reset();
     saveStrategy.reset();
+    setEditingStrategy(false);
+    setShowRecap(false);
     setSelectedApp(id);
   };
+
+  const jobMatchedSkills: string[] = (() => {
+    const raw = jobInfo?.latest_score?.matched_skills;
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  })();
 
   const latestDoc = (type: string) =>
     appDetail?.documents
@@ -218,23 +267,36 @@ export default function ApplyPage() {
         ) : (
           <div className="space-y-1">
             {applications.map((app) => (
-              <button
+              <div
                 key={app.id}
                 onClick={() => handleSelectApp(app.id)}
-                className={`w-full text-left p-3 rounded-sm text-sm transition-colors duration-150 ${
+                className={`group relative w-full text-left p-3 rounded-sm text-sm cursor-pointer transition-colors duration-150 ${
                   selectedApp === app.id
                     ? "bg-cy-dim border border-cy-active text-cy"
                     : "border border-transparent text-ink-50 hover:bg-cy-dim"
                 }`}
               >
-                <div className="font-display font-medium">
+                <div className="font-display font-medium pr-5">
                   {app.job_title ?? `Application #${app.id}`}
                 </div>
                 <div className="text-xs font-mono text-ink-100 mt-0.5">
                   {app.job_company ?? `Job #${app.job_id}`} ·{" "}
                   <span className="uppercase tracking-wider">{app.status}</span>
                 </div>
-              </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (confirm(`Delete application "${app.job_title ?? `#${app.id}`}" and its documents?`)) {
+                      deleteApp.mutate(app.id);
+                    }
+                  }}
+                  disabled={deleteApp.isPending}
+                  className="absolute top-2 right-2 text-ink-200 hover:text-red-400 text-xs opacity-0 group-hover:opacity-100 transition-opacity"
+                  title="Delete application"
+                >
+                  ✕
+                </button>
+              </div>
             ))}
           </div>
         )}
@@ -313,31 +375,127 @@ export default function ApplyPage() {
 
             {/* Step 1: Strategy */}
             {step === "strategy" && (
-              <div className="card p-6 space-y-4">
-                <h3 className="section-label">Strategy Preview</h3>
-                <p className="text-sm text-ink-100">
-                  Before generating documents, the LLM will analyze the job and
-                  your profile to plan its approach.
-                </p>
+              <div className="space-y-4">
                 {generateStrategy.isPending ? (
-                  <div className="text-sm text-ink-100 font-mono animate-pulse">
-                    Analyzing...
+                  <div className="card p-6 space-y-3">
+                    <h3 className="section-label">Strategy Preview</h3>
+                    <div className="text-sm text-ink-100 font-mono animate-pulse">
+                      Analyzing job & profile...
+                    </div>
                   </div>
                 ) : generateStrategy.isSuccess && parsedStrategy ? (
-                  <StrategyEditor
-                    strategy={parsedStrategy}
-                    confirming={saveStrategy.isPending}
-                    onConfirm={(edited) =>
-                      saveStrategy.mutate({ appId: appDetail.id, strategy: edited })
-                    }
-                  />
+                  editingStrategy ? (
+                    <div className="card p-6 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <h3 className="section-label">Adjust Strategy</h3>
+                        <button
+                          onClick={() => setEditingStrategy(false)}
+                          className="btn-ghost text-xs"
+                        >
+                          Back to Preview
+                        </button>
+                      </div>
+                      <StrategyEditor
+                        strategy={parsedStrategy}
+                        confirming={saveStrategy.isPending}
+                        onConfirm={(edited) =>
+                          saveStrategy.mutate({ appId: appDetail.id, strategy: edited })
+                        }
+                      />
+                    </div>
+                  ) : (
+                    <>
+                      <StrategyPreview strategy={parsedStrategy} />
+                      <div className="flex gap-3">
+                        <button
+                          onClick={() =>
+                            saveStrategy.mutate({
+                              appId: appDetail.id,
+                              strategy: parsedStrategy,
+                            })
+                          }
+                          disabled={saveStrategy.isPending}
+                          className="btn-primary"
+                        >
+                          {saveStrategy.isPending ? "Saving..." : "Confirm & Generate"}
+                        </button>
+                        <button
+                          onClick={() => setEditingStrategy(true)}
+                          className="btn-ghost text-xs"
+                        >
+                          Adjust Details
+                        </button>
+                      </div>
+                    </>
+                  )
                 ) : (
-                  <button
-                    onClick={() => generateStrategy.mutate(appDetail.id)}
-                    className="btn-primary"
-                  >
-                    Prepare Strategy
-                  </button>
+                  <div className="card p-6 space-y-4">
+                    <h3 className="section-label">Job Snapshot</h3>
+                    {jobInfo ? (
+                      <div className="space-y-3">
+                        <div>
+                          <div className="font-display font-medium text-ink-50">
+                            {jobInfo.title}
+                          </div>
+                          <div className="text-xs font-mono text-ink-100 mt-0.5">
+                            {jobInfo.company}
+                            {jobInfo.location ? ` · ${jobInfo.location}` : ""}
+                          </div>
+                        </div>
+                        {jobInfo.latest_score && !jobInfo.latest_score.gated_by && (
+                          <p className="text-sm text-ink-100">
+                            <span className="text-cy font-mono">
+                              {jobInfo.latest_score.score}/100
+                            </span>{" "}
+                            {jobInfo.latest_score.rationale}
+                          </p>
+                        )}
+                        {jobMatchedSkills.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {jobMatchedSkills.map((s) => (
+                              <span
+                                key={s}
+                                className="px-2 py-0.5 border border-cy-border text-cy text-[11px] font-mono rounded-sm"
+                              >
+                                {s}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="text-sm text-ink-100 font-mono">
+                        Loading job info...
+                      </div>
+                    )}
+                    <p className="text-sm text-ink-100">
+                      Next: analyze this JD against your profile — job overview,
+                      hook points, and a generation plan for your confirmation.
+                    </p>
+                    <button
+                      onClick={() => generateStrategy.mutate(appDetail.id)}
+                      className="btn-primary"
+                    >
+                      Prepare Strategy
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Strategy recap (steps 2-3) */}
+            {step !== "strategy" && parsedStrategy && (
+              <div>
+                <button
+                  onClick={() => setShowRecap(!showRecap)}
+                  className="text-xs font-mono text-ink-200 hover:text-ink-50 transition-colors"
+                >
+                  {showRecap ? "▾" : "▸"} Strategy & JD summary
+                </button>
+                {showRecap && (
+                  <div className="mt-3">
+                    <StrategyPreview strategy={parsedStrategy} />
+                  </div>
                 )}
               </div>
             )}
