@@ -81,21 +81,22 @@ export default function ApplyPage() {
 
   const generateStreaming = async (docType: string) => {
     if (!appDetail) return;
-    setGenError((p) => ({ ...p, [docType]: null }));
-    setStreaming((p) => ({ ...p, [docType]: "" }));
+    const key = `${appDetail.id}:${docType}`;
+    setGenError((p) => ({ ...p, [key]: null }));
+    setStreaming((p) => ({ ...p, [key]: "" }));
     try {
       await apiStream(
         `/apply/applications/${appDetail.id}/generate/${docType}`,
         { stream: true },
         {
           onDelta: (t) =>
-            setStreaming((p) => ({ ...p, [docType]: (p[docType] ?? "") + t })),
+            setStreaming((p) => ({ ...p, [key]: (p[key] ?? "") + t })),
           onDone: async (data) => {
             const d = data as { document: Document };
-            setStreaming((p) => ({ ...p, [docType]: null }));
+            setStreaming((p) => ({ ...p, [key]: null }));
             await qc.invalidateQueries({ queryKey: ["application", selectedApp] });
             // HR Gate auto-trigger
-            setReviewing((p) => ({ ...p, [docType]: true }));
+            setReviewing((p) => ({ ...p, [key]: true }));
             try {
               await apiPost(
                 `/apply/applications/${appDetail.id}/hr-review/${d.document.id}`,
@@ -104,21 +105,21 @@ export default function ApplyPage() {
             } catch {
               setGenError((p) => ({
                 ...p,
-                [docType]: "HR review failed — click HR Gate to retry",
+                [key]: "HR review failed — click HR Gate to retry",
               }));
             }
-            setReviewing((p) => ({ ...p, [docType]: false }));
+            setReviewing((p) => ({ ...p, [key]: false }));
             qc.invalidateQueries({ queryKey: ["application", selectedApp] });
           },
           onError: (msg) => {
-            setStreaming((p) => ({ ...p, [docType]: null }));
-            setGenError((p) => ({ ...p, [docType]: msg }));
+            setStreaming((p) => ({ ...p, [key]: null }));
+            setGenError((p) => ({ ...p, [key]: msg }));
           },
         }
       );
     } catch {
-      setStreaming((p) => ({ ...p, [docType]: null }));
-      setGenError((p) => ({ ...p, [docType]: "Generation failed" }));
+      setStreaming((p) => ({ ...p, [key]: null }));
+      setGenError((p) => ({ ...p, [key]: "Generation failed" }));
     }
   };
 
@@ -348,8 +349,9 @@ export default function ApplyPage() {
                   { label: "Resume", doc: resumeDoc, type: "resume" },
                   { label: "Cover Letter", doc: coverDoc, type: "cover_letter" },
                 ].map(({ label, doc, type }) => {
+                  const key = `${appDetail.id}:${type}`;
                   const review = parseHRReview(doc);
-                  const live = streaming[type];
+                  const live = streaming[key];
                   const isStreaming = live != null;
                   return (
                     <div key={type} className="card p-4 space-y-3">
@@ -358,12 +360,12 @@ export default function ApplyPage() {
                         <div className="flex gap-2">
                           <button
                             onClick={() => generateStreaming(type)}
-                            disabled={isStreaming || !!reviewing[type]}
+                            disabled={isStreaming || !!reviewing[key]}
                             className="btn-primary text-xs"
                           >
                             {isStreaming
                               ? "Generating..."
-                              : reviewing[type]
+                              : reviewing[key]
                                 ? "Reviewing..."
                                 : doc
                                   ? "Regenerate"
@@ -399,9 +401,9 @@ export default function ApplyPage() {
                           )}
                         </div>
                       </div>
-                      {genError[type] && (
+                      {genError[key] && (
                         <p className="text-xs text-red-400 font-mono">
-                          {genError[type]}
+                          {genError[key]}
                         </p>
                       )}
                       {isStreaming ? (
