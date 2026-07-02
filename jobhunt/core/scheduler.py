@@ -58,6 +58,7 @@ class SchedulerService:
         from jobhunt.core.fetcher import FetcherService
         from jobhunt.core.gates import run_deterministic_gates
         from jobhunt.core.scanner import JobService
+        from jobhunt.core.scoring_rules import ScoringRulesService
 
         fetcher = FetcherService(self._db)
         raw_jobs = fetcher.fetch_all()
@@ -71,9 +72,10 @@ class SchedulerService:
             return
 
         job_svc = JobService(self._db)
+        gate_rules = ScoringRulesService(self._db).list_rules(rule_type="gate")
         for job_data in new_jobs:
             job = job_svc.create_job(job_data)
-            gate_result = run_deterministic_gates(job)
+            gate_result = run_deterministic_gates(job, gate_rules)
             if gate_result:
                 self._db.execute(
                     "INSERT INTO scores (job_id, score, rationale, gated_by) VALUES (?, ?, ?, ?)",

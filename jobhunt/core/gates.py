@@ -84,11 +84,11 @@ def _is_in_merit_section(summary: str, pos: int) -> bool:
     return last_merit_pos != -1 and last_merit_pos > last_req_pos
 
 
-def is_swedish_hard_required(summary: str):
+def is_swedish_hard_required(summary: str, patterns: list[str] | None = None):
     if not summary:
         return False, ""
     low = summary.lower()
-    for pat in _HARD_PATTERNS:
+    for pat in (patterns or _HARD_PATTERNS):
         for m in re.finditer(pat, low):
             start, end = m.start(), m.end()
             ctx_start = max(0, start - _WINDOW)
@@ -276,22 +276,17 @@ def classify_profile_gap(jd_text: str, gap_groups: list[dict] | None = None) -> 
 
 # --- Generic condition evaluator (existing interface) ---
 
-def _eval_condition(job: dict, field: str, op: str, value: str) -> bool:
+def _eval_condition(job: dict, config: dict) -> bool:
+    field = config.get("field", "")
+    op = config.get("op", "")
+    value = config.get("value", "")
     text = str(job.get(field, ""))
     if op == "is_swedish":
-        config_data = {}
-        if value:
-            try:
-                config_data = json.loads(value) if isinstance(value, str) else value
-            except (json.JSONDecodeError, TypeError):
-                pass
         return _is_swedish(
-            text,
-            markers=config_data.get("markers"),
-            threshold=config_data.get("threshold"),
+            text, markers=config.get("markers"), threshold=config.get("threshold"),
         )
     if op == "swedish_hard_required":
-        hit, _ = is_swedish_hard_required(text)
+        hit, _ = is_swedish_hard_required(text, patterns=config.get("patterns"))
         return hit
     if op == "citizenship_gate":
         hit, _ = classify_citizenship(
@@ -325,62 +320,88 @@ def evaluate_gates(job: dict, rules: list[dict]) -> dict:
         config = rule.get("config", "{}")
         if isinstance(config, str):
             config = json.loads(config)
-        field = config.get("field", "")
-        op = config.get("op", "")
-        value = config.get("value", "")
-        if _eval_condition(job, field, op, value):
+        if _eval_condition(job, config):
             return {"passed": False, "gated_by": rule["name"]}
     return {"passed": True, "gated_by": None}
 
 
-def run_deterministic_gates(job: dict) -> dict | None:
-    """Run all built-in deterministic gates on a job dict.
+_GATE_SCORE_DEFAULTS = {
+    "swedish_hard_requirement": 8,
+    "citizenship_gate": 8,
+    "staffing_gate": STAFFING_SCORE_CAP,
+    "occupation_gate": 18,
+    "lang_gate": 8,
+}
 
-    Returns a dict with gate info if gated, None if passed all gates.
-    This is used by the auto-scan pipeline where rules aren't loaded from DB.
+
+def run_deterministic_gates(job: dict, rules: list[dict]) -> dict | None:
+    """Run enabled DB gate rules against a job. Returns gate info or None.
+
+    Used by the auto-scan and fetch pipelines; rules come from
+    ScoringRulesService.list_rules(rule_type="gate"), loaded once per batch.
     """
+    gate_rules = sorted(
+        (r for r in rules if r.get("type", "gate") == "gate" and r.get("enabled", 1)),
+        key=lambda r: r.get("sort_order", 0),
+    )
+    for rule in gate_rules:
+        config = rule.get("config") or {}
+        if isinstance(config, str):
+            config = json.loads(config)
+        result = _run_gate_op(job, rule["name"], config)
+        if result:
+            return result
+    return None
+
+
+def _run_gate_op(job: dict, name: str, config: dict) -> dict | None:
+    op = config.get("op", "")
     jd = job.get("jd_text", "")
     company = job.get("company", "")
+    score = config.get("score", _GATE_SCORE_DEFAULTS.get(name, 8))
 
-    hit, frag = is_swedish_hard_required(jd)
-    must_have = job.get("must_have_languages")
-    if isinstance(must_have, str):
-        try:
-            must_have = json.loads(must_have)
-        except (json.JSONDecodeError, TypeError):
-            must_have = []
-    if not hit and must_have:
-        for lang in must_have:
-            if "svensk" in lang.lower():
-                hit, frag = True, f"must_have.languages: {lang}"
-                break
-    if hit:
-        return {"gated_by": "swedish_hard_requirement", "score": 8,
-                "reason": f"Swedish language gate: hard requirement detected (\"{frag}\")"}
-
-    hit, frag = classify_citizenship(company, jd)
-    if hit:
-        return {"gated_by": "citizenship_gate", "score": 8,
-                "reason": f"Citizenship/security gate: {frag}"}
-
-    hit, matched = classify_staffing(company)
-    if hit:
-        return {"gated_by": "staffing_gate", "score": STAFFING_SCORE_CAP,
-                "reason": f"Staffing agency gate: \"{matched}\" matched staffing list"}
-
-    occ_group = job.get("occupation_group", "")
-    hit, matched = classify_occupation_group(occ_group)
-    if hit:
-        return {"gated_by": "occupation_gate", "score": 18,
-                "reason": f"Occupation group gate: \"{matched}\" is in exclusion list"}
-
-    hit, gate_key, cap = classify_profile_gap(jd)
-    if hit:
-        return {"gated_by": gate_key, "score": cap,
-                "reason": f"Profile gap gate: tool stack mismatch ({gate_key})"}
-
-    if _is_swedish(jd):
-        return {"gated_by": "lang_gate", "score": 8,
-                "reason": "Swedish language gate: JD written entirely in Swedish"}
-
+    if op == "swedish_hard_required":
+        hit, frag = is_swedish_hard_required(jd, patterns=config.get("patterns"))
+        if not hit:
+            must_have = job.get("must_have_languages")
+            if isinstance(must_have, str):
+                try:
+                    must_have = json.loads(must_have)
+                except (json.JSONDecodeError, TypeError):
+                    must_have = []
+            for lang in must_have or []:
+                if "svensk" in lang.lower():
+                    hit, frag = True, f"must_have.languages: {lang}"
+                    break
+        if hit:
+            return {"gated_by": name, "score": score,
+                    "reason": f"Swedish language gate: hard requirement detected (\"{frag}\")"}
+    elif op == "citizenship_gate":
+        hit, frag = classify_citizenship(company, jd)
+        if hit:
+            return {"gated_by": name, "score": score,
+                    "reason": f"Citizenship/security gate: {frag}"}
+    elif op == "staffing_gate":
+        hit, matched = classify_staffing(company)
+        if hit:
+            return {"gated_by": name, "score": score,
+                    "reason": f"Staffing agency gate: \"{matched}\" matched staffing list"}
+    elif op == "occupation_gate":
+        hit, matched = classify_occupation_group(job.get("occupation_group", ""))
+        if hit:
+            return {"gated_by": name, "score": score,
+                    "reason": f"Occupation group gate: \"{matched}\" is in exclusion list"}
+    elif op == "profile_gap_gate":
+        hit, gate_key, cap = classify_profile_gap(jd)
+        if hit:
+            return {"gated_by": gate_key, "score": cap,
+                    "reason": f"Profile gap gate: tool stack mismatch ({gate_key})"}
+    elif op == "is_swedish":
+        if _is_swedish(jd, markers=config.get("markers"), threshold=config.get("threshold")):
+            return {"gated_by": name, "score": score,
+                    "reason": "Swedish language gate: JD written entirely in Swedish"}
+    elif op in ("contains", "not_contains", "equals", "regex"):
+        if _eval_condition(job, config):
+            return {"gated_by": name, "score": score,
+                    "reason": f"Gate rule '{name}' matched"}
     return None

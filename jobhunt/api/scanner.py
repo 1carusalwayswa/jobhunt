@@ -315,13 +315,14 @@ async def trigger_fetch(request: Request):
     profile = profile_svc.get()
     rules_svc = _rules_svc(request)
     cap_tier_rules = rules_svc.list_rules(rule_type="cap") + rules_svc.list_rules(rule_type="tier")
+    gate_rules = rules_svc.list_rules(rule_type="gate")
     calibrations = db.fetch_all("SELECT * FROM calibrations ORDER BY id DESC LIMIT 5")
     lanes = [l["name"] for l in fetcher.get_lanes()]
 
     created = []
     for job_data in new_jobs:
         job = job_svc.create_job(job_data)
-        gate_result = run_deterministic_gates(job)
+        gate_result = run_deterministic_gates(job, gate_rules)
         if gate_result:
             db.execute(
                 "INSERT INTO scores (job_id, score, rationale, gated_by) VALUES (?, ?, ?, ?)",
