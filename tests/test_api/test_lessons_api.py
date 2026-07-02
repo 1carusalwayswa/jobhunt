@@ -74,3 +74,27 @@ def test_create_lesson_defaults_scope_to_apply(client):
 def test_create_lesson_invalid_scope_400(client):
     resp = client.post("/api/lessons", json={"scope": "bogus", "rule": "x"})
     assert resp.status_code == 400
+
+
+def test_toggle_without_body_flips(client):
+    resp = client.post("/api/lessons", json={"scope": "apply", "rule": "flip me"})
+    lesson_id = resp.json()["id"]
+    resp = client.put(f"/api/lessons/{lesson_id}/toggle")
+    assert resp.status_code == 200
+    assert resp.json()["enabled"] is False
+    resp = client.put(f"/api/lessons/{lesson_id}/toggle")
+    assert resp.json()["enabled"] is True
+
+
+def test_toggle_with_body_sets_value(client):
+    resp = client.post("/api/lessons", json={"scope": "apply", "rule": "set me"})
+    lesson_id = resp.json()["id"]
+    resp = client.put(f"/api/lessons/{lesson_id}/toggle", json={"enabled": False})
+    assert resp.json()["enabled"] is False
+    resp = client.put(f"/api/lessons/{lesson_id}/toggle", json={"enabled": False})
+    assert resp.json()["enabled"] is False  # set, not flip
+
+
+def test_toggle_nonexistent_404(client):
+    resp = client.put("/api/lessons/99999/toggle", json={"enabled": True})
+    assert resp.status_code == 404

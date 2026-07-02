@@ -38,10 +38,17 @@ def create_lesson(request: Request, body: dict):
 
 
 @router.put("/{lesson_id}/toggle")
-def toggle_lesson(request: Request, lesson_id: int, body: dict):
+def toggle_lesson(request: Request, lesson_id: int, body: dict | None = None):
     svc = _get_service(request)
-    svc.toggle_lesson(lesson_id, body["enabled"])
-    return {"ok": True}
+    lesson = svc.get_lesson(lesson_id)
+    if not lesson:
+        return JSONResponse(status_code=404, content={"error": "Lesson not found"})
+    if body and "enabled" in body:
+        enabled = bool(body["enabled"])
+    else:
+        enabled = not lesson["enabled"]
+    svc.toggle_lesson(lesson_id, enabled)
+    return {"ok": True, "enabled": enabled}
 
 
 @router.delete("/{lesson_id}")
