@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch, apiPost, apiPut } from "../api/client";
+import { apiStream } from "../api/sse";
 import LessonsPanel from "../components/LessonsPanel";
+import StrategyEditor, { Strategy } from "../components/StrategyEditor";
+import HrReviewPanel, { HRReview } from "../components/HrReviewPanel";
 
 interface Document {
   id: number;
@@ -24,30 +27,6 @@ interface Application {
   documents?: Document[];
 }
 
-interface Strategy {
-  resume_strategy: {
-    skills_to_emphasize: string[];
-    experiences_to_highlight: Array<{ index: number; reason: string }>;
-    positioning: string;
-    gaps_to_address: string[];
-  };
-  cover_letter_strategy: {
-    opening_hook: string;
-    selling_points: string[];
-    company_connection: string;
-  };
-}
-
-interface HRReview {
-  verdict: "green" | "yellow" | "red";
-  issues: Array<{
-    severity: string;
-    category: string;
-    description: string;
-    suggestion: string;
-  }>;
-}
-
 type FlowStep = "strategy" | "generate" | "export";
 
 function deriveStep(app: Application & { documents?: Document[] }): FlowStep {
@@ -58,12 +37,6 @@ function deriveStep(app: Application & { documents?: Document[] }): FlowStep {
   if (!hasDocs) return "generate";
   return "export";
 }
-
-const VERDICT_BADGE: Record<string, { label: string; color: string }> = {
-  green: { label: "PASS", color: "text-emerald-400 border-emerald-400" },
-  yellow: { label: "REVIEW", color: "text-amber-400 border-amber-400" },
-  red: { label: "ISSUES", color: "text-red-400 border-red-400" },
-};
 
 export default function ApplyPage() {
   const qc = useQueryClient();
@@ -102,12 +75,52 @@ export default function ApplyPage() {
     },
   });
 
-  const generateDoc = useMutation({
-    mutationFn: ({ appId, docType }: { appId: number; docType: string }) =>
-      apiPost(`/apply/applications/${appId}/generate/${docType}`, {}),
-    onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["application", selectedApp] }),
-  });
+  const [streaming, setStreaming] = useState<Record<string, string | null>>({});
+  const [reviewing, setReviewing] = useState<Record<string, boolean>>({});
+  const [genError, setGenError] = useState<Record<string, string | null>>({});
+
+  const generateStreaming = async (docType: string) => {
+    if (!appDetail) return;
+    setGenError((p) => ({ ...p, [docType]: null }));
+    setStreaming((p) => ({ ...p, [docType]: "" }));
+    try {
+      await apiStream(
+        `/apply/applications/${appDetail.id}/generate/${docType}`,
+        { stream: true },
+        {
+          onDelta: (t) =>
+            setStreaming((p) => ({ ...p, [docType]: (p[docType] ?? "") + t })),
+          onDone: async (data) => {
+            const d = data as { document: Document };
+            setStreaming((p) => ({ ...p, [docType]: null }));
+            await qc.invalidateQueries({ queryKey: ["application", selectedApp] });
+            // HR Gate auto-trigger
+            setReviewing((p) => ({ ...p, [docType]: true }));
+            try {
+              await apiPost(
+                `/apply/applications/${appDetail.id}/hr-review/${d.document.id}`,
+                {}
+              );
+            } catch {
+              setGenError((p) => ({
+                ...p,
+                [docType]: "HR review failed — click HR Gate to retry",
+              }));
+            }
+            setReviewing((p) => ({ ...p, [docType]: false }));
+            qc.invalidateQueries({ queryKey: ["application", selectedApp] });
+          },
+          onError: (msg) => {
+            setStreaming((p) => ({ ...p, [docType]: null }));
+            setGenError((p) => ({ ...p, [docType]: msg }));
+          },
+        }
+      );
+    } catch {
+      setStreaming((p) => ({ ...p, [docType]: null }));
+      setGenError((p) => ({ ...p, [docType]: "Generation failed" }));
+    }
+  };
 
   const runHRReview = useMutation({
     mutationFn: ({ appId, docId }: { appId: number; docId: number }) =>
@@ -310,85 +323,13 @@ export default function ApplyPage() {
                     Analyzing...
                   </div>
                 ) : generateStrategy.isSuccess && parsedStrategy ? (
-                  <div className="space-y-4">
-                    <div>
-                      <h4 className="text-xs font-mono text-ink-200 uppercase tracking-wider mb-2">
-                        Resume Strategy
-                      </h4>
-                      <div className="space-y-2 text-sm">
-                        <p>
-                          <span className="text-ink-200">Positioning:</span>{" "}
-                          <span className="text-ink-50">
-                            {parsedStrategy.resume_strategy.positioning}
-                          </span>
-                        </p>
-                        <p>
-                          <span className="text-ink-200">
-                            Skills to emphasize:
-                          </span>{" "}
-                          {parsedStrategy.resume_strategy.skills_to_emphasize.map(
-                            (s) => (
-                              <span
-                                key={s}
-                                className="inline-block px-2 py-0.5 border border-cy-border text-cy text-[11px] font-mono rounded-sm mr-1"
-                              >
-                                {s}
-                              </span>
-                            )
-                          )}
-                        </p>
-                        {parsedStrategy.resume_strategy.gaps_to_address.length >
-                          0 && (
-                          <p>
-                            <span className="text-ink-200">Gaps:</span>{" "}
-                            <span className="text-amber-400 text-xs">
-                              {parsedStrategy.resume_strategy.gaps_to_address.join(
-                                ", "
-                              )}
-                            </span>
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-mono text-ink-200 uppercase tracking-wider mb-2">
-                        Cover Letter Strategy
-                      </h4>
-                      <div className="space-y-2 text-sm">
-                        <p>
-                          <span className="text-ink-200">Opening hook:</span>{" "}
-                          <span className="text-ink-50">
-                            {
-                              parsedStrategy.cover_letter_strategy
-                                .opening_hook
-                            }
-                          </span>
-                        </p>
-                        <p>
-                          <span className="text-ink-200">Selling points:</span>{" "}
-                          {parsedStrategy.cover_letter_strategy.selling_points.map(
-                            (p, i) => (
-                              <span key={i} className="text-ink-50">
-                                {i > 0 ? ", " : ""}
-                                {p}
-                              </span>
-                            )
-                          )}
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      onClick={() =>
-                        saveStrategy.mutate({
-                          appId: appDetail.id,
-                          strategy: parsedStrategy,
-                        })
-                      }
-                      className="btn-primary"
-                    >
-                      Confirm & Generate
-                    </button>
-                  </div>
+                  <StrategyEditor
+                    strategy={parsedStrategy}
+                    confirming={saveStrategy.isPending}
+                    onConfirm={(edited) =>
+                      saveStrategy.mutate({ appId: appDetail.id, strategy: edited })
+                    }
+                  />
                 ) : (
                   <button
                     onClick={() => generateStrategy.mutate(appDetail.id)}
@@ -402,220 +343,91 @@ export default function ApplyPage() {
 
             {/* Step 2: Generate + HR Review */}
             {step === "generate" && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-6">
-                  {/* Resume */}
-                  <div className="card p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h3 className="section-label">Resume</h3>
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() =>
-                            generateDoc.mutate({
-                              appId: appDetail.id,
-                              docType: "resume",
-                            })
-                          }
-                          disabled={generateDoc.isPending}
-                          className="btn-primary text-xs"
-                        >
-                          {generateDoc.isPending
-                            ? "Generating..."
-                            : resumeDoc
-                              ? "Regenerate"
-                              : "Generate"}
-                        </button>
-                        {resumeDoc && (
-                          <>
-                            <button
-                              onClick={() =>
-                                runHRReview.mutate({
-                                  appId: appDetail.id,
-                                  docId: resumeDoc.id,
-                                })
-                              }
-                              disabled={runHRReview.isPending}
-                              className="btn-ghost text-xs"
-                            >
-                              {runHRReview.isPending ? "Reviewing..." : "HR Gate"}
-                            </button>
-                            <button
-                              onClick={() =>
-                                setEditingDoc({
-                                  id: resumeDoc.id,
-                                  type: "resume",
-                                  source: resumeDoc.latex_source,
-                                })
-                              }
-                              className="btn-ghost text-xs"
-                            >
-                              Edit
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                    {resumeDoc ? (
-                      <>
-                        {(() => {
-                          const review = parseHRReview(resumeDoc);
-                          if (!review) return null;
-                          const badge = VERDICT_BADGE[review.verdict];
-                          return (
-                            <div className="space-y-2">
-                              <span
-                                className={`inline-block px-2 py-0.5 border rounded-sm text-[11px] font-mono font-bold ${badge.color}`}
+              <div className="grid grid-cols-2 gap-6">
+                {[
+                  { label: "Resume", doc: resumeDoc, type: "resume" },
+                  { label: "Cover Letter", doc: coverDoc, type: "cover_letter" },
+                ].map(({ label, doc, type }) => {
+                  const review = parseHRReview(doc);
+                  const live = streaming[type];
+                  const isStreaming = live != null;
+                  return (
+                    <div key={type} className="card p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h3 className="section-label">{label}</h3>
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => generateStreaming(type)}
+                            disabled={isStreaming || !!reviewing[type]}
+                            className="btn-primary text-xs"
+                          >
+                            {isStreaming
+                              ? "Generating..."
+                              : reviewing[type]
+                                ? "Reviewing..."
+                                : doc
+                                  ? "Regenerate"
+                                  : "Generate"}
+                          </button>
+                          {doc && !isStreaming && (
+                            <>
+                              <button
+                                onClick={() =>
+                                  runHRReview.mutate({
+                                    appId: appDetail.id,
+                                    docId: doc.id,
+                                  })
+                                }
+                                disabled={runHRReview.isPending}
+                                className="btn-ghost text-xs"
                               >
-                                {badge.label}
-                              </span>
-                              {review.issues.map((issue, i) => (
-                                <div
-                                  key={i}
-                                  className="text-xs p-2 bg-ink-400 rounded-sm"
-                                >
-                                  <span
-                                    className={
-                                      issue.severity === "red"
-                                        ? "text-red-400"
-                                        : "text-amber-400"
-                                    }
-                                  >
-                                    [{issue.category}]
-                                  </span>{" "}
-                                  <span className="text-ink-100">
-                                    {issue.description}
-                                  </span>
-                                  <p className="text-ink-200 mt-1">
-                                    Fix: {issue.suggestion}
-                                  </p>
-                                  <button
-                                    onClick={() => saveLesson.mutate(issue.description)}
-                                    className="mt-1 text-[10px] font-mono text-ink-200 border border-ink-300 rounded-sm px-1.5 py-0.5 hover:border-cy-active hover:text-cy transition-colors"
-                                  >
-                                    Save as Lesson
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          );
-                        })()}
-                        <pre className="text-xs text-ink-100 bg-ink-900 p-3 rounded-sm max-h-72 overflow-auto whitespace-pre-wrap font-mono leading-relaxed">
-                          {resumeDoc.latex_source}
-                        </pre>
-                      </>
-                    ) : (
-                      <p className="text-ink-200 text-sm font-mono">
-                        Click Generate to create a tailored resume.
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Cover Letter */}
-                  <div className="card p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h3 className="section-label">Cover Letter</h3>
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() =>
-                            generateDoc.mutate({
-                              appId: appDetail.id,
-                              docType: "cover_letter",
-                            })
-                          }
-                          disabled={generateDoc.isPending}
-                          className="btn-primary text-xs"
-                        >
-                          {generateDoc.isPending
-                            ? "Generating..."
-                            : coverDoc
-                              ? "Regenerate"
-                              : "Generate"}
-                        </button>
-                        {coverDoc && (
-                          <>
-                            <button
-                              onClick={() =>
-                                runHRReview.mutate({
-                                  appId: appDetail.id,
-                                  docId: coverDoc.id,
-                                })
-                              }
-                              disabled={runHRReview.isPending}
-                              className="btn-ghost text-xs"
-                            >
-                              {runHRReview.isPending ? "Reviewing..." : "HR Gate"}
-                            </button>
-                            <button
-                              onClick={() =>
-                                setEditingDoc({
-                                  id: coverDoc.id,
-                                  type: "cover_letter",
-                                  source: coverDoc.latex_source,
-                                })
-                              }
-                              className="btn-ghost text-xs"
-                            >
-                              Edit
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                    {coverDoc ? (
-                      <>
-                        {(() => {
-                          const review = parseHRReview(coverDoc);
-                          if (!review) return null;
-                          const badge = VERDICT_BADGE[review.verdict];
-                          return (
-                            <div className="space-y-2">
-                              <span
-                                className={`inline-block px-2 py-0.5 border rounded-sm text-[11px] font-mono font-bold ${badge.color}`}
+                                {runHRReview.isPending ? "Reviewing..." : "HR Gate"}
+                              </button>
+                              <button
+                                onClick={() =>
+                                  setEditingDoc({
+                                    id: doc.id,
+                                    type,
+                                    source: doc.latex_source,
+                                  })
+                                }
+                                className="btn-ghost text-xs"
                               >
-                                {badge.label}
-                              </span>
-                              {review.issues.map((issue, i) => (
-                                <div
-                                  key={i}
-                                  className="text-xs p-2 bg-ink-400 rounded-sm"
-                                >
-                                  <span
-                                    className={
-                                      issue.severity === "red"
-                                        ? "text-red-400"
-                                        : "text-amber-400"
-                                    }
-                                  >
-                                    [{issue.category}]
-                                  </span>{" "}
-                                  <span className="text-ink-100">
-                                    {issue.description}
-                                  </span>
-                                  <p className="text-ink-200 mt-1">
-                                    Fix: {issue.suggestion}
-                                  </p>
-                                  <button
-                                    onClick={() => saveLesson.mutate(issue.description)}
-                                    className="mt-1 text-[10px] font-mono text-ink-200 border border-ink-300 rounded-sm px-1.5 py-0.5 hover:border-cy-active hover:text-cy transition-colors"
-                                  >
-                                    Save as Lesson
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          );
-                        })()}
-                        <pre className="text-xs text-ink-100 bg-ink-900 p-3 rounded-sm max-h-72 overflow-auto whitespace-pre-wrap font-mono leading-relaxed">
-                          {coverDoc.latex_source}
+                                Edit
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      {genError[type] && (
+                        <p className="text-xs text-red-400 font-mono">
+                          {genError[type]}
+                        </p>
+                      )}
+                      {isStreaming ? (
+                        <pre className="text-xs text-ink-100 bg-ink-900 p-3 rounded-sm max-h-72 overflow-auto whitespace-pre-wrap font-mono leading-relaxed animate-pulse">
+                          {live}
                         </pre>
-                      </>
-                    ) : (
-                      <p className="text-ink-200 text-sm font-mono">
-                        Click Generate to create a tailored cover letter.
-                      </p>
-                    )}
-                  </div>
-                </div>
+                      ) : doc ? (
+                        <>
+                          {review && (
+                            <HrReviewPanel
+                              review={review}
+                              onSaveLesson={(rule) => saveLesson.mutate(rule)}
+                            />
+                          )}
+                          <pre className="text-xs text-ink-100 bg-ink-900 p-3 rounded-sm max-h-72 overflow-auto whitespace-pre-wrap font-mono leading-relaxed">
+                            {doc.latex_source}
+                          </pre>
+                        </>
+                      ) : (
+                        <p className="text-ink-200 text-sm font-mono">
+                          Click Generate to create a tailored {label.toLowerCase()}.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
 
@@ -651,12 +463,7 @@ export default function ApplyPage() {
                               Edit
                             </button>
                             <button
-                              onClick={() =>
-                                generateDoc.mutate({
-                                  appId: appDetail.id,
-                                  docType: type,
-                                })
-                              }
+                              onClick={() => generateStreaming(type)}
                               className="btn-ghost text-xs"
                             >
                               Regenerate
@@ -670,13 +477,11 @@ export default function ApplyPage() {
                         {(() => {
                           const review = parseHRReview(doc);
                           if (!review) return null;
-                          const badge = VERDICT_BADGE[review.verdict];
                           return (
-                            <span
-                              className={`inline-block px-2 py-0.5 border rounded-sm text-[11px] font-mono font-bold ${badge.color}`}
-                            >
-                              {badge.label}
-                            </span>
+                            <HrReviewPanel
+                              review={review}
+                              onSaveLesson={(rule) => saveLesson.mutate(rule)}
+                            />
                           );
                         })()}
                         <pre className="text-xs text-ink-100 bg-ink-900 p-3 rounded-sm max-h-72 overflow-auto whitespace-pre-wrap font-mono leading-relaxed">
