@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiFetch, apiPut, apiPost } from "../api/client";
+import { apiFetch, apiPut } from "../api/client";
+import { apiStream } from "../api/sse";
 import SkillMatrix from "../components/SkillMatrix";
 
 interface Experience {
@@ -62,7 +63,6 @@ export default function ProfilePage() {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
   const hasAutoStarted = useRef(false);
 
   useEffect(() => {
@@ -73,38 +73,56 @@ export default function ProfilePage() {
     saveMessages(messages);
   }, [messages]);
 
-  const sendChat = useCallback(async (userText?: string) => {
-    const text = userText ?? input.trim();
-    if (!text && !userText) return;
-    if (sending) return;
+  const replaceLastAssistant = (
+    msgs: ChatMessage[],
+    content: string
+  ): ChatMessage[] => {
+    const next = [...msgs];
+    next[next.length - 1] = { role: "assistant", content };
+    return next;
+  };
 
-    const userMsg: ChatMessage = { role: "user", content: text };
-    const nextMessages = userText ? messages : [...messages, userMsg];
-    if (!userText) {
-      setMessages(nextMessages);
-      setInput("");
-    }
+  const runChat = useCallback(
+    async (history: ChatMessage[]) => {
+      setSending(true);
+      setMessages([...history, { role: "assistant", content: "" }]);
+      let streamed = "";
+      try {
+        await apiStream(
+          "/profile/chat",
+          { messages: history, stream: true },
+          {
+            onDelta: (t) => {
+              streamed += t;
+              setMessages((prev) => replaceLastAssistant(prev, streamed));
+            },
+            onDone: (data) => {
+              const d = data as { reply: string };
+              setMessages((prev) => replaceLastAssistant(prev, d.reply));
+              qc.invalidateQueries({ queryKey: ["profile"] });
+            },
+            onError: (msg) =>
+              setMessages((prev) =>
+                replaceLastAssistant(prev, `Error: ${msg}`)
+              ),
+          }
+        );
+      } catch {
+        setMessages((prev) =>
+          replaceLastAssistant(prev, "Error: could not reach LLM.")
+        );
+      }
+      setSending(false);
+    },
+    [qc]
+  );
 
-    setSending(true);
-    try {
-      const apiMessages = nextMessages.map((m) => ({
-        role: m.role,
-        content: m.content,
-      }));
-      const res = await apiPost<{ reply: string; profile_updates: unknown }>(
-        "/profile/chat",
-        { messages: apiMessages }
-      );
-      setMessages((prev) => [...prev, { role: "assistant", content: res.reply }]);
-      qc.invalidateQueries({ queryKey: ["profile"] });
-    } catch {
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", content: "Error: could not reach LLM." },
-      ]);
-    }
-    setSending(false);
-  }, [input, messages, sending, qc]);
+  const sendChat = useCallback(() => {
+    const text = input.trim();
+    if (!text || sending) return;
+    setInput("");
+    runChat([...messages, { role: "user", content: text }]);
+  }, [input, messages, sending, runChat]);
 
   useEffect(() => {
     if (
@@ -116,10 +134,10 @@ export default function ProfilePage() {
       const phase = profile?.narrative?.interview_phase ?? "not_started";
       if (phase !== "complete") {
         hasAutoStarted.current = true;
-        sendChat("Hello, I'd like to build my profile.");
+        runChat(messages);
       }
     }
-  }, [isLoading, profile, view, messages.length, sendChat]);
+  }, [isLoading, profile, view, messages, runChat]);
 
   // --- Form State ---
   const [basics, setBasics] = useState<Record<string, string>>({});
@@ -242,18 +260,20 @@ export default function ProfilePage() {
         <div className="flex flex-col flex-1 min-h-0">
           {/* Messages */}
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
-            {messages.map((m, i) => (
-              <div
-                key={i}
-                className={`max-w-[70%] rounded-sm px-4 py-3 text-sm whitespace-pre-wrap ${
-                  m.role === "user"
-                    ? "ml-auto bg-cy text-ink-900 font-medium"
-                    : "mr-auto bg-ink-400 text-ink-50"
-                }`}
-              >
-                {m.content}
-              </div>
-            ))}
+            {messages.map((m, i) =>
+              m.content ? (
+                <div
+                  key={i}
+                  className={`max-w-[70%] rounded-sm px-4 py-3 text-sm whitespace-pre-wrap ${
+                    m.role === "user"
+                      ? "ml-auto bg-cy text-ink-900 font-medium"
+                      : "mr-auto bg-ink-400 text-ink-50"
+                  }`}
+                >
+                  {m.content}
+                </div>
+              ) : null
+            )}
             {sending && (
               <div className="mr-auto bg-ink-400 text-ink-100 text-sm rounded-sm px-4 py-3 max-w-[70%] animate-pulse font-mono">
                 Thinking...
@@ -265,7 +285,6 @@ export default function ProfilePage() {
           {/* Input bar */}
           <div className="shrink-0 border-t border-cy-border p-3 flex gap-2">
             <input
-              ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && sendChat()}

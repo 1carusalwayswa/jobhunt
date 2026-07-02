@@ -91,3 +91,51 @@ def test_generate_cover_letter_includes_narrative(mock_server, sample_profile, s
     result = asyncio.run(generate_cover_letter(sample_profile, sample_job, provider, lessons=lessons))
     assert r"\documentclass" in result
     del mock_app.state.custom_reply
+
+
+class RecordingStreamLLM:
+    def __init__(self, chunks=("chunk1", "chunk2")):
+        self.chunks = chunks
+        self.messages = None
+
+    async def complete(self, messages, model=None):
+        self.messages = messages
+        return "".join(self.chunks)
+
+    async def stream(self, messages, model=None):
+        self.messages = messages
+        for c in self.chunks:
+            yield c
+
+
+def test_stream_resume_yields_and_matches_prompt(sample_profile, sample_job):
+    from jobhunt.core.generator import stream_resume, _resume_prompt
+
+    lessons = ["Never use em dashes (— or the LaTeX --- sequence)"]
+    strategy = {"resume_strategy": {"positioning": "backend dev"}}
+    llm = RecordingStreamLLM()
+
+    async def collect():
+        return [c async for c in stream_resume(
+            sample_profile, sample_job, llm, lessons=lessons, strategy=strategy)]
+
+    chunks = asyncio.run(collect())
+    assert chunks == ["chunk1", "chunk2"]
+    prompt = llm.messages[1].content
+    assert prompt == _resume_prompt(sample_profile, sample_job, lessons, strategy=strategy)
+    assert "Generation Strategy" in prompt
+
+
+def test_stream_cover_letter_yields_and_matches_prompt(sample_profile, sample_job):
+    from jobhunt.core.generator import stream_cover_letter, _cover_letter_prompt
+
+    strategy = {"cover_letter_strategy": {"opening_hook": "hook"}}
+    llm = RecordingStreamLLM()
+
+    async def collect():
+        return [c async for c in stream_cover_letter(
+            sample_profile, sample_job, llm, lessons=[], strategy=strategy)]
+
+    chunks = asyncio.run(collect())
+    assert chunks == ["chunk1", "chunk2"]
+    assert llm.messages[1].content == _cover_letter_prompt(sample_profile, sample_job, [], strategy=strategy)

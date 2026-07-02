@@ -31,6 +31,9 @@ def create_app(data_dir: Path = DEFAULT_DATA_DIR) -> FastAPI:
     from jobhunt.core.lessons import LessonsService
     LessonsService(db).seed_builtins()
 
+    from jobhunt.core.scoring_rules import ScoringRulesService
+    ScoringRulesService(db).seed_builtins()
+
     app = FastAPI(title="JobHunt", docs_url="/api/docs", lifespan=lifespan)
     app.state.db = db
     app.state.config = config

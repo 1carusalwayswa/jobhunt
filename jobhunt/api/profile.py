@@ -1,12 +1,60 @@
 import json
 
 from fastapi import APIRouter, Request, UploadFile, File
+from fastapi.responses import StreamingResponse
 
+from jobhunt.api.sse import sse_event
+from jobhunt.core.apply import _clean_json
 from jobhunt.core.profile import Profile, ProfileService
 from jobhunt.llm import get_provider
 from jobhunt.llm.base import Message
 
 router = APIRouter(tags=["profile"])
+
+VALID_INTERVIEW_PHASES = {
+    "not_started", "macro", "deep_dive", "cross_validation", "direction", "complete",
+}
+
+PROFILE_UPDATES_DELIMITER = "<<<PROFILE_UPDATES>>>"
+
+
+def _parse_interview_response(text: str) -> tuple[str, dict | None]:
+    """Split an interview LLM response into (reply, profile_updates).
+
+    Primary format: reply text, a delimiter line, then a JSON object (or NONE).
+    Fallback: the legacy single-JSON-object format, fence-tolerant.
+    """
+    if PROFILE_UPDATES_DELIMITER in text:
+        head, tail = text.split(PROFILE_UPDATES_DELIMITER, 1)
+        reply = head.strip()
+        tail = _clean_json(tail.strip())
+        if tail and tail.upper() != "NONE":
+            try:
+                updates = json.loads(tail)
+                if isinstance(updates, dict):
+                    return reply, updates
+            except json.JSONDecodeError:
+                pass
+        return reply, None
+    stripped = _strip_partial_delimiter(text)
+    if stripped != text:
+        text = stripped.rstrip()
+    try:
+        parsed = json.loads(_clean_json(text))
+        if isinstance(parsed, dict) and "reply" in parsed:
+            return parsed.get("reply", ""), parsed.get("profile_updates")
+    except json.JSONDecodeError:
+        pass
+    return text, None
+
+
+def _strip_partial_delimiter(text: str) -> str:
+    """Drop a truncated PROFILE_UPDATES_DELIMITER prefix from the end of text."""
+    max_len = min(len(text), len(PROFILE_UPDATES_DELIMITER) - 1)
+    for i in range(max_len, 0, -1):
+        if text.endswith(PROFILE_UPDATES_DELIMITER[:i]):
+            return text[:-i]
+    return text
 
 
 def _get_service(request: Request) -> ProfileService:
@@ -76,6 +124,8 @@ async def profile_chat(request: Request, body: dict):
     user_messages = body.get("messages", [])
     if not user_messages and body.get("message"):
         user_messages = [{"role": "user", "content": body["message"]}]
+    if not user_messages:
+        user_messages = [{"role": "user", "content": "Please begin the interview with your first question."}]
 
     system_prompt = _build_interview_system_prompt(profile_context, interview_phase)
 
@@ -83,20 +133,51 @@ async def profile_chat(request: Request, body: dict):
     for m in user_messages:
         messages.append(Message(role=m.get("role", "user"), content=m.get("content", "")))
 
-    response = await llm.complete(messages)
+    if body.get("stream"):
+        return StreamingResponse(
+            _stream_chat(llm, messages, svc, profile),
+            media_type="text/event-stream",
+        )
 
-    try:
-        parsed = json.loads(response)
-        reply = parsed.get("reply", response)
-        profile_updates = parsed.get("profile_updates")
-    except (json.JSONDecodeError, AttributeError):
-        reply = response
-        profile_updates = None
+    response = await llm.complete(messages)
+    reply, profile_updates = _parse_interview_response(response)
 
     if profile_updates and profile:
         _apply_profile_updates(svc, profile, profile_updates)
 
     return {"reply": reply, "profile_updates": profile_updates}
+
+
+async def _stream_chat(llm, messages, svc, profile):
+    tail_guard = len(PROFILE_UPDATES_DELIMITER) - 1
+    buffer = ""
+    full: list[str] = []
+    delimiter_hit = False
+    try:
+        async for chunk in llm.stream(messages):
+            full.append(chunk)
+            if delimiter_hit:
+                continue
+            buffer += chunk
+            idx = buffer.find(PROFILE_UPDATES_DELIMITER)
+            if idx != -1:
+                if buffer[:idx]:
+                    yield sse_event("delta", {"text": buffer[:idx]})
+                delimiter_hit = True
+                buffer = ""
+            elif len(buffer) > tail_guard:
+                yield sse_event("delta", {"text": buffer[:-tail_guard]})
+                buffer = buffer[-tail_guard:]
+        if not delimiter_hit and buffer:
+            residual = _strip_partial_delimiter(buffer)
+            if residual:
+                yield sse_event("delta", {"text": residual})
+        reply, profile_updates = _parse_interview_response("".join(full))
+        if profile_updates and profile:
+            _apply_profile_updates(svc, profile, profile_updates)
+        yield sse_event("done", {"reply": reply, "profile_updates": profile_updates})
+    except Exception as exc:
+        yield sse_event("error", {"error": str(exc)})
 
 
 def _build_interview_system_prompt(profile_json: str, phase: str) -> str:
@@ -123,24 +204,21 @@ RULES:
 3. If a skill claim seems inflated, probe with a technical follow-up question.
 4. After each exchange, extract any new structured data into profile_updates.
 
-RESPOND WITH VALID JSON:
-{{
-  "reply": "Your next question or response to the user",
-  "profile_updates": {{
-    "basics": {{}},
-    "experiences": [],
-    "skills": [],
-    "narrative": {{
-      "interview_phase": "current_or_next_phase",
-      "career_story": "",
-      "validated_claims": [],
-      "skill_depths": {{}},
-      "career_direction": ""
-    }}
-  }}
-}}
+RESPONSE FORMAT — follow exactly:
+1. Write your reply to the user as plain text. This text is streamed to them live.
+2. Then a line containing exactly: {PROFILE_UPDATES_DELIMITER}
+3. Then a single JSON object with any new or changed profile data, or the word NONE if nothing changed.
 
-Only include fields in profile_updates that have new or changed values. Set interview_phase to the next phase when transition criteria are met. Omit profile_updates entirely if nothing changed."""
+Example:
+How many people were on the team you led, and for how long?
+{PROFILE_UPDATES_DELIMITER}
+{{"basics": {{}}, "experiences": [], "skills": [], "narrative": {{"interview_phase": "macro"}}}}
+
+The JSON object may contain: basics (object), experiences (array), skills (array),
+narrative (object with career_story, validated_claims, skill_depths, career_direction, interview_phase).
+interview_phase must be one of: not_started | macro | deep_dive | cross_validation | direction | complete.
+Set interview_phase to the next phase when transition criteria are met.
+Only include fields that have new or changed values."""
 
 
 def _apply_profile_updates(svc: "ProfileService", profile: "Profile", updates: dict):
@@ -163,6 +241,8 @@ def _apply_profile_updates(svc: "ProfileService", profile: "Profile", updates: d
         from jobhunt.core.profile import Narrative
         narrative_data = profile.narrative.model_dump()
         for k, v in updates["narrative"].items():
+            if k == "interview_phase" and v not in VALID_INTERVIEW_PHASES:
+                continue
             if v is not None and v != "" and v != [] and v != {}:
                 narrative_data[k] = v
         profile.narrative = Narrative(**narrative_data)

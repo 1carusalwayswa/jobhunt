@@ -19,7 +19,7 @@ def test_lessons_table_exists(db):
 def test_lessons_columns(db):
     cols = db.fetch_all("PRAGMA table_info(lessons)")
     col_names = {c["name"] for c in cols}
-    assert col_names == {"id", "scope", "rule", "source", "enabled", "created_at"}
+    assert col_names == {"id", "scope", "rule", "source", "enabled", "key", "created_at"}
 
 
 def test_applications_strategy_column(db):
@@ -93,3 +93,47 @@ def test_get_enabled_rules_by_scope(lessons_svc):
     lessons_svc.create_lesson("resume", "custom resume rule")
     rules_after = lessons_svc.get_enabled_rules(scope="resume")
     assert len(rules_after) == len(rules) + 1
+
+
+def test_seed_backfills_keys_and_updates_text(db):
+    from jobhunt.core.lessons import LessonsService
+
+    # simulate a pre-migration DB state: legacy builtin rows without keys
+    db.execute(
+        "INSERT INTO lessons (scope, rule, source, enabled, key) VALUES (?, ?, 'builtin', 0, NULL)",
+        ("apply", "Never use em dashes (—)"),
+    )
+    svc = LessonsService(db)
+    svc.seed_builtins()
+
+    row = db.fetch_one("SELECT * FROM lessons WHERE key = 'no-em-dash'")
+    assert row is not None
+    assert row["rule"] == "Never use em dashes (— or the LaTeX --- sequence)"
+    assert row["enabled"] == 0  # user's disabled state preserved
+    # no duplicate em-dash builtin
+    rows = db.fetch_all("SELECT * FROM lessons WHERE source = 'builtin' AND rule LIKE '%em dash%'")
+    assert len(rows) == 1
+
+
+def test_seed_is_idempotent(db):
+    from jobhunt.core.lessons import LessonsService
+
+    svc = LessonsService(db)
+    svc.seed_builtins()
+    first = svc.list_lessons()
+    svc.seed_builtins()
+    assert svc.list_lessons() == first
+    assert len(first) == 5
+    assert all(l["key"] for l in first if l["source"] == "builtin")
+
+
+def test_user_lessons_untouched_by_seed(db):
+    from jobhunt.core.lessons import LessonsService
+
+    svc = LessonsService(db)
+    svc.seed_builtins()
+    user = svc.create_lesson(scope="apply", rule="my custom rule")
+    svc.seed_builtins()
+    again = svc.get_lesson(user["id"])
+    assert again["rule"] == "my custom rule"
+    assert again["key"] is None

@@ -116,7 +116,7 @@ class TestProxyWorkflow:
         assert r.status_code == 200
         data = r.json()
         assert data["basics"]["name"] == "Yang Li"
-        assert data["completeness_score"] == 100
+        assert data["completeness_score"] == 83  # 5 of 6 parts; narrative interview not complete
 
     def test_03_scoring_rules(self, backend):
         r = backend.get("/api/scoring-rules")

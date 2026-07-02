@@ -3,10 +3,14 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from jobhunt.api.sse import sse_event
 from jobhunt.core.apply import ApplicationService
 from jobhunt.core.scanner import JobService
 from jobhunt.core.profile import ProfileService
-from jobhunt.core.generator import generate_resume, generate_cover_letter
+from jobhunt.core.generator import (
+    generate_cover_letter, generate_resume,
+    stream_cover_letter, stream_resume, _clean_latex,
+)
 from jobhunt.core.lessons import LessonsService
 from jobhunt.llm import get_provider
 
@@ -71,7 +75,10 @@ def save_document(request: Request, app_id: int, body: dict):
 
 
 @router.post("/applications/{app_id}/generate/{doc_type}")
-async def generate_document(request: Request, app_id: int, doc_type: str):
+async def generate_document(request: Request, app_id: int, doc_type: str, body: dict | None = None):
+    if doc_type not in ("resume", "cover_letter"):
+        return JSONResponse(status_code=400, content={"error": f"Invalid doc_type: {doc_type}"})
+
     svc = _get_app_svc(request)
     app = svc.get_application(app_id)
     if not app:
@@ -96,12 +103,27 @@ async def generate_document(request: Request, app_id: int, doc_type: str):
 
     strategy = svc.get_strategy(app_id)
 
+    if body and body.get("stream"):
+        streamer = stream_resume if doc_type == "resume" else stream_cover_letter
+
+        async def _stream_generation():
+            chunks: list[str] = []
+            try:
+                async for chunk in streamer(profile, job, llm, lessons=lessons, strategy=strategy):
+                    chunks.append(chunk)
+                    yield sse_event("delta", {"text": chunk})
+                latex = _clean_latex("".join(chunks))
+                doc = svc.save_document(app_id, doc_type, latex)
+                yield sse_event("done", {"document": doc})
+            except Exception as exc:
+                yield sse_event("error", {"error": str(exc)})
+
+        return StreamingResponse(_stream_generation(), media_type="text/event-stream")
+
     if doc_type == "resume":
         latex = await generate_resume(profile, job, llm, lessons=lessons, strategy=strategy)
-    elif doc_type == "cover_letter":
-        latex = await generate_cover_letter(profile, job, llm, lessons=lessons, strategy=strategy)
     else:
-        return JSONResponse(status_code=400, content={"error": f"Invalid doc_type: {doc_type}"})
+        latex = await generate_cover_letter(profile, job, llm, lessons=lessons, strategy=strategy)
 
     doc = svc.save_document(app_id, doc_type, latex)
     return doc
@@ -127,7 +149,8 @@ async def generate_strategy(request: Request, app_id: int):
     except Exception:
         return JSONResponse(status_code=500, content={"error": "LLM not configured"})
 
-    strategy = await svc.generate_strategy(app_id, profile, job, llm)
+    lessons = LessonsService(request.app.state.db).get_enabled_rules(scope="apply")
+    strategy = await svc.generate_strategy(app_id, profile, job, llm, lessons=lessons)
     return strategy
 
 

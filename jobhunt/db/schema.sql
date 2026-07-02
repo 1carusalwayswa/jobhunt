@@ -108,5 +108,6 @@ CREATE TABLE IF NOT EXISTS lessons (
     rule TEXT NOT NULL,
     source TEXT NOT NULL DEFAULT 'user',
     enabled INTEGER NOT NULL DEFAULT 1,
+    key TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

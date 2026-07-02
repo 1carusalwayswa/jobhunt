@@ -55,6 +55,21 @@ def test_scanner_status(client):
     assert "interval_hours" in data
 
 
+def test_gate_rules_seeded_at_startup(client):
+    """DB-driven gate paths must see rules without anyone visiting /scoring-rules first."""
+    from jobhunt.core.scoring_rules import ScoringRulesService
+    from jobhunt.core.gates import run_deterministic_gates
+
+    rules = ScoringRulesService(client.app.state.db).list_rules(rule_type="gate")
+    assert len(rules) >= 6  # seeded at startup, not lazily
+
+    job = {"title": "Consultant", "company": "Randstad AB",
+           "jd_text": "Looking for consultants", "occupation_group": ""}
+    result = run_deterministic_gates(job, rules)
+    assert result is not None
+    assert result["gated_by"] == "staffing_gate"
+
+
 def test_update_job_status(client):
     # Create a job directly via the DB for testing
     from jobhunt.core.scanner import JobService

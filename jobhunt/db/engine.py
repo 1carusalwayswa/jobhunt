@@ -27,6 +27,7 @@ class Database:
             ("jobs", "last_seen", "TEXT"),
             ("applications", "strategy", "TEXT"),
             ("documents", "hr_review", "TEXT"),
+            ("lessons", "key", "TEXT"),
         ]
         tables_seen = {}
         for table, col, typedef in migrations:
