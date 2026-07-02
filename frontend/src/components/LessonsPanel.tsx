@@ -97,6 +97,7 @@ export default function LessonsPanel() {
             onChange={(e) => setNewRule(e.target.value)}
             onKeyDown={(e) =>
               e.key === "Enter" &&
+              !addLesson.isPending &&
               newRule.trim() &&
               addLesson.mutate({ scope: newScope, rule: newRule.trim() })
             }
@@ -105,13 +106,14 @@ export default function LessonsPanel() {
           />
           <button
             onClick={() =>
+              !addLesson.isPending &&
               newRule.trim() &&
               addLesson.mutate({ scope: newScope, rule: newRule.trim() })
             }
-            disabled={!newRule.trim()}
+            disabled={!newRule.trim() || addLesson.isPending}
             className="btn-ghost text-xs"
           >
-            Add
+            {addLesson.isPending ? "Adding..." : "Add"}
           </button>
         </div>
       </div>
