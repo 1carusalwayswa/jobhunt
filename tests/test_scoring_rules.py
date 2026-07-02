@@ -126,3 +126,29 @@ def test_seed_canonicalizes_gate_order(db):
     rules = svc.list_rules(rule_type="gate")
     names_in_order = [r["name"] for r in rules]
     assert names_in_order == CANONICAL_GATE_ORDER
+
+
+def test_seed_does_not_correct_user_edited_staffing_op(db):
+    db.execute(
+        "INSERT INTO scoring_rules (type, name, description, config, is_builtin, sort_order) "
+        "VALUES ('gate', 'staffing_gate', '', ?, 1, 2)",
+        (json.dumps({"field": "company", "op": "contains", "value": "MyOwnStaffingCorp"}),),
+    )
+    ScoringRulesService(db).seed_builtins()
+    config = json.loads(db.fetch_one(
+        "SELECT config FROM scoring_rules WHERE name = 'staffing_gate'")["config"])
+    assert config["op"] == "contains"
+    assert config["value"] == "MyOwnStaffingCorp"
+
+
+def test_seed_merge_preserves_unknown_user_keys(db):
+    svc = ScoringRulesService(db)
+    svc.seed_builtins()
+    row = db.fetch_one("SELECT id, config FROM scoring_rules WHERE name = 'lang_gate'")
+    config = json.loads(row["config"])
+    config["note"] = "my custom note"
+    svc.update_rule(row["id"], {"config": json.dumps(config)})
+    svc.seed_builtins()
+    after = json.loads(db.fetch_one(
+        "SELECT config FROM scoring_rules WHERE name = 'lang_gate'")["config"])
+    assert after["note"] == "my custom note"
