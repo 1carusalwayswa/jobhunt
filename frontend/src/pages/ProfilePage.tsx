@@ -260,18 +260,20 @@ export default function ProfilePage() {
         <div className="flex flex-col flex-1 min-h-0">
           {/* Messages */}
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
-            {messages.map((m, i) => (
-              <div
-                key={i}
-                className={`max-w-[70%] rounded-sm px-4 py-3 text-sm whitespace-pre-wrap ${
-                  m.role === "user"
-                    ? "ml-auto bg-cy text-ink-900 font-medium"
-                    : "mr-auto bg-ink-400 text-ink-50"
-                }`}
-              >
-                {m.content}
-              </div>
-            ))}
+            {messages.map((m, i) =>
+              m.content ? (
+                <div
+                  key={i}
+                  className={`max-w-[70%] rounded-sm px-4 py-3 text-sm whitespace-pre-wrap ${
+                    m.role === "user"
+                      ? "ml-auto bg-cy text-ink-900 font-medium"
+                      : "mr-auto bg-ink-400 text-ink-50"
+                  }`}
+                >
+                  {m.content}
+                </div>
+              ) : null
+            )}
             {sending && (
               <div className="mr-auto bg-ink-400 text-ink-100 text-sm rounded-sm px-4 py-3 max-w-[70%] animate-pulse font-mono">
                 Thinking...
