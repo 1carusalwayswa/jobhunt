@@ -13,6 +13,7 @@ class ClaudeProvider(LLMProvider):
         if base_url:
             kwargs["base_url"] = base_url
         self._client = anthropic.Anthropic(**kwargs)
+        self._async_client = anthropic.AsyncAnthropic(**kwargs)
 
     async def complete(
         self, messages: list[Message], model: str | None = None
@@ -47,6 +48,8 @@ class ClaudeProvider(LLMProvider):
         if system:
             kwargs["system"] = system
 
-        with self._client.messages.stream(**kwargs) as stream:
-            for text in stream.text_stream:
+        # the sync client would block the event loop between chunks, making
+        # StreamingResponse buffer the whole reply into one burst
+        async with self._async_client.messages.stream(**kwargs) as stream:
+            async for text in stream.text_stream:
                 yield text
